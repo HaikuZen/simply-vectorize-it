@@ -89,7 +89,7 @@ npm ci
 npm run dev
 ```
 
-`npm run build` produce in `web/dist/` un sito statico, pubblicabile anche in una sottocartella.
+`npm run build` produce in `web/dist/` un sito statico, con le note di licenza delle librerie incluse. A ogni aggiornamento di `main` la CI lo pubblica su <https://haikuzen.github.io/simply-vectorize-it/>, se tutti i controlli passano.
 
 Riga di comando e benchmark:
 

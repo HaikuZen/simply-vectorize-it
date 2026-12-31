@@ -31,7 +31,7 @@ I controlli Rust e web, più il benchmark ridotto, sono gli stessi controlli del
 - `svi-cli`: elenco dei motori (`Engine`), usato anche da `svi-bench`.
 - `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
 - `svi-wasm`: solo binding su `svi-decode` e `svi-core`.
-- `web`: TypeScript senza framework. `main` (pagina) → `converter` (ciclo di vita del worker) → `worker` (WASM); `view` e `stats` sono funzioni pure. Per interrompere una conversione si sostituisce il worker. I valori predefiniti dei parametri arrivano da `svi-core`. La CSP in `index.html` vieta connessioni verso altri siti: non allentarla. Nessuna dipendenza npm finisce nel sito.
+- `web`: TypeScript senza framework. `main` (pagina) → `converter` (ciclo di vita del worker) → `worker` (WASM); `view` e `stats` sono funzioni pure. Per interrompere una conversione si sostituisce il worker. I valori predefiniti dei parametri arrivano da `svi-core`. La CSP in `index.html` vieta connessioni verso altri siti: non allentarla. Nessuna dipendenza npm finisce nel sito. `licenses.mjs` raccoglie le note delle librerie nel WASM: se manca un testo la compilazione fallisce.
 
 ## Convenzioni
 

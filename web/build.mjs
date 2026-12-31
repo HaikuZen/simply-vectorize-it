@@ -2,10 +2,11 @@
 // locale; con `--skip-wasm` riusa il WASM già compilato in `pkg/`.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, context } from "esbuild";
+import { writeLicenses } from "./licenses.mjs";
 
 const web = dirname(fileURLToPath(import.meta.url));
 const root = dirname(web);
@@ -58,9 +59,7 @@ const options = {
 };
 const page = readFileSync(join(web, "src/index.html"), "utf8");
 writeFileSync(join(dist, "index.html"), page.replaceAll("$VERSION", version));
-for (const license of ["LICENSE-MIT", "LICENSE-APACHE"]) {
-  cpSync(join(root, license), join(dist, license));
-}
+writeLicenses(root, dist);
 
 if (flags.has("--serve")) {
   const server = await context(options);

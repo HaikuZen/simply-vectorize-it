@@ -9,6 +9,7 @@ import { extname, join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { type Browser, chromium, type Page } from "playwright";
 
+const BASE = "/simply-vectorize-it/";
 const web = join(import.meta.dirname, "..");
 const root = join(web, "..");
 const photo = join(root, "bench/corpus/real/re-denari.jpg");
@@ -76,14 +77,15 @@ before(async () => {
   assert.ok(existsSync(join(web, "dist/index.html")), "manca dist/: eseguire npm run build");
   server = createServer((request, response) => {
     const path = new URL(request.url!, "http://localhost").pathname;
-    const name = path === "/" ? "index.html" : path.slice(1);
+    // In una sottocartella, come su GitHub Pages.
+    const name = path === BASE ? "index.html" : path.slice(BASE.length);
     const full = join(web, "dist", name);
-    if (!existsSync(full)) return void response.writeHead(404).end();
+    if (!path.startsWith(BASE) || !existsSync(full)) return void response.writeHead(404).end();
     response.setHeader("Content-Type", types[extname(name)] ?? "text/plain");
     response.end(readFileSync(full));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}${BASE}`;
   browser = await chromium.launch();
 });
 
@@ -221,6 +223,15 @@ test("un file non valido dà un errore e lascia aperta l'immagine precedente", a
   await page.uncheck("[name=auto]");
   await converted();
   assert.deepEqual(outside, []);
+});
+
+test("le note di licenza sono raggiungibili", async () => {
+  const link = await page.getAttribute("footer a", "href");
+  for (const name of [link!, "rust-library.html"]) {
+    const response = await page.request.get(new URL(name, origin).href);
+    assert.equal(response.status(), 200);
+    assert.match(await response.text(), /Permission is hereby granted/);
+  }
 });
 
 test("un'immagine oltre i limiti è rifiutata", async () => {
