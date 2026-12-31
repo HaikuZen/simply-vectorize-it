@@ -1,0 +1,977 @@
+//! Da catene di lati del reticolo a segmenti e Bézier cubiche.
+//!
+//! Senza anti-aliasing un pixel appartiene alla forma che ne contiene il
+//! centro. Il bordo vero passa quindi tra i centri dei due pixel ai lati di
+//! ogni lato unitario: il punto medio del lato lo stima con un errore massimo
+//! di mezzo pixel. Le curve si adattano a questi punti medi.
+
+use std::collections::BTreeMap;
+use std::ops::{Add, Mul, Sub};
+
+use crate::topology::{Chain, OUTSIDE, Topology, Vertex};
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Add for Point {
+    type Output = Self;
+    fn add(self, o: Self) -> Self {
+        point(self.x + o.x, self.y + o.y)
+    }
+}
+
+impl Sub for Point {
+    type Output = Self;
+    fn sub(self, o: Self) -> Self {
+        point(self.x - o.x, self.y - o.y)
+    }
+}
+
+impl Mul<f64> for Point {
+    type Output = Self;
+    fn mul(self, k: f64) -> Self {
+        point(self.x * k, self.y * k)
+    }
+}
+
+impl Point {
+    fn dot(self, o: Self) -> f64 {
+        self.x * o.x + self.y * o.y
+    }
+
+    fn cross(self, o: Self) -> f64 {
+        self.x * o.y - self.y * o.x
+    }
+
+    fn length(self) -> f64 {
+        self.dot(self).sqrt()
+    }
+
+    fn unit(self) -> Option<Self> {
+        let length = self.length();
+        (length > 1e-9).then(|| self * (1.0 / length))
+    }
+}
+
+fn point(x: f64, y: f64) -> Point {
+    Point { x, y }
+}
+
+fn from_vertex((x, y): Vertex) -> Point {
+    point(f64::from(x), f64::from(y))
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Segment {
+    Line(Point),
+    Cubic(Point, Point, Point),
+}
+
+impl Segment {
+    pub fn end(&self) -> Point {
+        match *self {
+            Self::Line(p) | Self::Cubic(_, _, p) => p,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Curve {
+    pub start: Point,
+    pub segments: Vec<Segment>,
+}
+
+impl Curve {
+    pub fn reversed(&self) -> Self {
+        let mut points = vec![self.start];
+        points.extend(self.segments.iter().map(Segment::end));
+        let segments = self
+            .segments
+            .iter()
+            .enumerate()
+            .rev()
+            .map(|(i, s)| match *s {
+                Segment::Line(_) => Segment::Line(points[i]),
+                Segment::Cubic(a, b, _) => Segment::Cubic(b, a, points[i]),
+            })
+            .collect();
+        Self {
+            start: points[points.len() - 1],
+            segments,
+        }
+    }
+}
+
+/// Scarto quadratico medio di un bordo dritto digitalizzato, circa `1/√12`.
+/// Un modello con uno scarto maggiore non spiega i dati con il solo reticolo.
+const NOISE: f64 = 0.33;
+/// Angolo minimo tra due lati perché il vertice sia uno spigolo, in radianti.
+const MIN_CORNER: f64 = 0.35;
+/// Oltre questo angolo il contorno torna indietro: non è una punta ma
+/// l'estremità di un tratto sottile.
+const HAIRPIN: f64 = 2.7;
+/// Distanza massima di un campione dal lato di uno spigolo, in pixel.
+const ARM_REACH: f64 = 0.8;
+/// Quanto due lati devono spiegare i dati meglio di una curva regolare: scarto
+/// quadratico medio recuperato per campione, e rapporto minimo tra gli scarti.
+const CORNER_GAIN: f64 = 0.035;
+const CORNER_RATIO: f64 = 2.0;
+/// Lunghezze dei lati su cui si cercano gli spigoli, in campioni.
+const ARMS: [usize; 7] = [3, 4, 6, 9, 13, 19, 28];
+
+/// Adatta tutte le catene. Prima sposta i nodi interni dal reticolo al punto
+/// d'incontro stimato, così le catene che vi arrivano restano unite.
+pub fn fit_all(topology: &Topology, width: u32, height: u32, tolerance: f64) -> Vec<Curve> {
+    let nodes = place_nodes(topology, width, height);
+    topology
+        .chains
+        .iter()
+        .map(|chain| {
+            let ends = chain
+                .ends
+                .map(|[a, b]| [nodes[a as usize], nodes[b as usize]]);
+            if chain.left == OUTSIDE || chain.right == OUTSIDE {
+                return polyline(chain, ends);
+            }
+            fit_chain(chain, ends, tolerance)
+        })
+        .collect()
+}
+
+/// Bordo dell'immagine, o forma minuscola: segue esattamente il reticolo.
+fn polyline(chain: &Chain, ends: Option<[Point; 2]>) -> Curve {
+    let p = &chain.points;
+    let last = p.len() - 1;
+    let turns = |a: Vertex, b: Vertex, c: Vertex| {
+        (from_vertex(b) - from_vertex(a)).cross(from_vertex(c) - from_vertex(b)) != 0.0
+    };
+    let mut corners: Vec<Point> = (1..last)
+        .filter(|&i| turns(p[i - 1], p[i], p[i + 1]))
+        .map(|i| from_vertex(p[i]))
+        .collect();
+    let start = match ends {
+        Some([start, end]) => {
+            corners.push(end);
+            start
+        }
+        None => {
+            if turns(p[last - 1], p[0], p[1]) {
+                corners.push(from_vertex(p[0]));
+            }
+            corners[corners.len() - 1]
+        }
+    };
+    Curve {
+        start,
+        segments: corners.into_iter().map(Segment::Line).collect(),
+    }
+}
+
+/// Retta ai minimi quadrati, con lo scarto quadratico totale.
+#[derive(Clone, Copy)]
+struct Line {
+    origin: Point,
+    direction: Point,
+    error: f64,
+}
+
+fn fit_line(points: impl Iterator<Item = Point> + Clone) -> Option<Line> {
+    let (count, sum) = points
+        .clone()
+        .fold((0.0, Point::default()), |(n, s), p| (n + 1.0, s + p));
+    if count < 2.0 {
+        return None;
+    }
+    let origin = sum * (1.0 / count);
+    let (mut xx, mut xy, mut yy) = (0.0, 0.0, 0.0);
+    let (mut first, mut last) = (None, origin);
+    for p in points {
+        let d = p - origin;
+        xx += d.x * d.x;
+        xy += d.x * d.y;
+        yy += d.y * d.y;
+        first.get_or_insert(p);
+        last = p;
+    }
+    let half = (xx - yy) / 2.0;
+    let root = (half * half + xy * xy).sqrt();
+    let largest = (xx + yy) / 2.0 + root;
+    let candidate = if half > 0.0 {
+        point(half + root, xy)
+    } else {
+        point(xy, root - half)
+    };
+    let mut direction = candidate.unit()?;
+    if direction.dot(last - first?) < 0.0 {
+        direction = direction * -1.0;
+    }
+    Some(Line {
+        origin,
+        direction,
+        error: (xx + yy - largest).max(0.0),
+    })
+}
+
+fn intersect(a: &Line, b: &Line) -> Option<Point> {
+    let cross = a.direction.cross(b.direction);
+    if cross.abs() < 0.15 {
+        return None;
+    }
+    let t = (b.origin - a.origin).cross(b.direction) / cross;
+    Some(a.origin + a.direction * t)
+}
+
+/// Punti medi dei lati, con accesso ciclico se la catena è chiusa.
+struct Samples {
+    points: Vec<Point>,
+    closed: bool,
+}
+
+impl Samples {
+    fn new(chain: &Chain) -> Self {
+        Self {
+            points: chain
+                .points
+                .windows(2)
+                .map(|p| (from_vertex(p[0]) + from_vertex(p[1])) * 0.5)
+                .collect(),
+            closed: chain.ends.is_none(),
+        }
+    }
+
+    fn at(&self, i: isize) -> Point {
+        self.points[i.rem_euclid(self.points.len() as isize) as usize]
+    }
+
+    fn range(&self, from: isize, to: isize) -> impl Iterator<Item = Point> + Clone {
+        (from..to).map(|i| self.at(i))
+    }
+}
+
+/// Retta che descrive il tratto iniziale o finale di una catena: la più lunga
+/// che resta compatibile con il rumore del reticolo.
+fn end_line(samples: &Samples, at_start: bool) -> Option<Line> {
+    let n = samples.points.len();
+    (3..=12.min(n))
+        .rev()
+        .filter_map(|m| {
+            let range = if at_start { 0..m } else { n - m..n };
+            let line = fit_line(samples.points[range].iter().copied())?;
+            (line.error <= (NOISE * 0.9).powi(2) * m as f64).then_some(line)
+        })
+        .next()
+}
+
+fn place_nodes(topology: &Topology, width: u32, height: u32) -> Vec<Point> {
+    // Equazioni normali della distanza al quadrato dalle rette che arrivano.
+    let mut system = vec![[0.0f64; 5]; topology.nodes.len()];
+    for chain in &topology.chains {
+        let (Some(ends), false) = (chain.ends, chain.left == OUTSIDE || chain.right == OUTSIDE)
+        else {
+            continue;
+        };
+        let samples = Samples::new(chain);
+        for (end, at_start) in ends.into_iter().zip([true, false]) {
+            if let Some(line) = end_line(&samples, at_start) {
+                let normal = point(-line.direction.y, line.direction.x);
+                let origin = line.origin - from_vertex(topology.nodes[end as usize]);
+                let k = normal.dot(origin);
+                let s = &mut system[end as usize];
+                s[0] += normal.x * normal.x;
+                s[1] += normal.x * normal.y;
+                s[2] += normal.y * normal.y;
+                s[3] += normal.x * k;
+                s[4] += normal.y * k;
+            }
+        }
+    }
+    topology
+        .nodes
+        .iter()
+        .zip(system)
+        .map(|(&(x, y), [mut xx, xy, mut yy, bx, by])| {
+            let lattice = from_vertex((x, y));
+            // Un peso leggero sul reticolo decide quando le rette non bastano.
+            xx += 0.05;
+            yy += 0.05;
+            // Sul bordo dell'immagine il nodo può solo scorrere lungo il lato.
+            let shift = if x == 0 || x == width {
+                point(0.0, by / yy)
+            } else if y == 0 || y == height {
+                point(bx / xx, 0.0)
+            } else {
+                let det = xx * yy - xy * xy;
+                point((bx * yy - by * xy) / det, (by * xx - bx * xy) / det)
+            };
+            let length = shift.length();
+            let moved = lattice + shift * (1.0f64.min(0.9 / length.max(1e-9)));
+            point(
+                moved.x.clamp(0.0, f64::from(width)),
+                moved.y.clamp(0.0, f64::from(height)),
+            )
+        })
+        .collect()
+}
+
+fn fit_chain(chain: &Chain, ends: Option<[Point; 2]>, tolerance: f64) -> Curve {
+    let samples = Samples::new(chain);
+    let n = samples.points.len() as isize;
+    if samples.closed && n <= 8 {
+        return polyline(chain, ends);
+    }
+    let corners = find_corners(&samples);
+
+    // Tratti tra spigoli consecutivi, come intervalli di campioni.
+    let mut cuts: Vec<isize> = corners.iter().map(|c| c.after).collect();
+    let mut curve = match ends {
+        Some([start, _]) => {
+            cuts.insert(0, 0);
+            cuts.push(n);
+            Curve {
+                start,
+                segments: Vec::new(),
+            }
+        }
+        None if cuts.is_empty() => return fit_smooth_loop(&samples, tolerance),
+        None => {
+            cuts.push(cuts[0] + n);
+            Curve {
+                start: Point::default(),
+                segments: Vec::new(),
+            }
+        }
+    };
+    let spans: Vec<Span> = cuts
+        .windows(2)
+        .map(|c| Span::new(&samples, c[0], c[1], tolerance))
+        .collect();
+    let vertices: Vec<[Point; 2]> = corners
+        .iter()
+        .enumerate()
+        .map(|(i, corner)| {
+            let count = spans.len();
+            let (before, after) = if samples.closed {
+                (&spans[(i + count - 1) % count], &spans[i])
+            } else {
+                (&spans[i], &spans[i + 1])
+            };
+            corner.locate(&samples, before.straight, after.straight)
+        })
+        .collect();
+    // Ogni spigolo ha un punto d'arrivo e uno di partenza, diversi solo se il
+    // tratto finisce con un'estremità piatta.
+    let (start, targets): (Point, Vec<[Point; 2]>) = match ends {
+        Some([start, end]) => (
+            start,
+            vertices.iter().copied().chain([[end, end]]).collect(),
+        ),
+        None => {
+            let rest = vertices[1..].iter().copied();
+            (vertices[0][1], rest.chain([vertices[0]]).collect())
+        }
+    };
+    curve.start = start;
+    let mut from = start;
+    for (span, [to, leave]) in spans.iter().zip(targets) {
+        if span.straight.is_some() {
+            curve.segments.push(Segment::Line(to));
+        } else {
+            let points: Vec<Point> = samples.range(span.from, span.to).collect();
+            fit_curved(
+                &points,
+                from,
+                to,
+                None,
+                None,
+                tolerance,
+                &mut curve.segments,
+            );
+        }
+        if leave != to {
+            curve.segments.push(Segment::Line(leave));
+        }
+        from = leave;
+    }
+    curve
+}
+
+struct Span {
+    from: isize,
+    to: isize,
+    /// Presente se il tratto è un unico segmento.
+    straight: Option<Line>,
+}
+
+impl Span {
+    fn new(samples: &Samples, from: isize, to: isize, tolerance: f64) -> Self {
+        let points = samples.range(from, to);
+        let straight = match to - from {
+            // Con uno o due campioni ogni curva è indistinguibile da una retta.
+            ..=1 => Some(Line {
+                origin: samples.at(from),
+                direction: Point::default(),
+                error: 0.0,
+            }),
+            count => {
+                // Lo spigolo può essere fuori posto di un campione o due: gli
+                // estremi non partecipano, ma non devono allontanarsi troppo.
+                let trim = (count / 8).min(2);
+                let core = samples.range(from + trim, to - trim);
+                let count = (count - 2 * trim) as f64;
+                fit_line(core.clone()).filter(|line| {
+                    let near = |p: Point, limit: f64| {
+                        (p - line.origin).cross(line.direction).abs() <= limit
+                    };
+                    line.error <= NOISE.powi(2) * count
+                        && core.clone().all(|p| near(p, tolerance))
+                        && points.clone().all(|p| near(p, tolerance * 2.5))
+                })
+            }
+        };
+        Self { from, to, straight }
+    }
+}
+
+/// Spigolo tra i campioni `after - 1` e `after`.
+struct Corner {
+    after: isize,
+    before_arm: Line,
+    after_arm: Line,
+}
+
+impl Corner {
+    /// Incrocio dei due lati, molto più preciso del vertice del reticolo.
+    /// Restituisce il punto in cui finisce il primo lato e quello in cui
+    /// comincia il secondo.
+    fn locate(&self, samples: &Samples, before: Option<Line>, after: Option<Line>) -> [Point; 2] {
+        let usable = |line: Option<Line>, arm: Line| {
+            line.filter(|l| l.direction != Point::default())
+                .unwrap_or(arm)
+        };
+        let (a, b) = (
+            usable(before, self.before_arm),
+            usable(after, self.after_arm),
+        );
+        let middle = (samples.at(self.after - 1) + samples.at(self.after)) * 0.5;
+        let turn = angle_between(&a, &b);
+        if turn > HAIRPIN {
+            // Estremità di un tratto sottile: i due lati sono quasi paralleli e
+            // si chiudono dove finiscono i pixel.
+            let along = (a.direction - b.direction).unit().unwrap_or(a.direction);
+            let tip = samples
+                .range(self.after - 3, self.after + 3)
+                .map(|p| (p - middle).dot(along))
+                .fold(0.0, f64::max);
+            let end = |line: &Line| {
+                let t = (middle + along * tip - line.origin).dot(along) / line.direction.dot(along);
+                line.origin + line.direction * t
+            };
+            return [end(&a), end(&b)];
+        }
+        // Una punta acuta perde i pixel in cui è più stretta di uno: l'incrocio
+        // può stare tanto più fuori quanto più l'angolo è chiuso.
+        let reach = 0.9 + 0.6 * (turn / 2.0).tan();
+        let vertex = intersect(&a, &b)
+            .filter(|p| (*p - middle).length() <= reach)
+            .unwrap_or(middle);
+        [vertex; 2]
+    }
+}
+
+fn angle_between(a: &Line, b: &Line) -> f64 {
+    a.direction
+        .cross(b.direction)
+        .atan2(a.direction.dot(b.direction))
+        .abs()
+}
+
+/// Cerca i punti in cui due rette spiegano i dati molto meglio di una curva
+/// regolare, a più scale, e tiene i più netti.
+fn find_corners(samples: &Samples) -> Vec<Corner> {
+    let n = samples.points.len() as isize;
+    let mut found: Vec<(f64, isize, Corner)> = Vec::new();
+    for arm in ARMS {
+        let k = arm as isize;
+        if 2 * k > n || (samples.closed && 2 * k > n * 2 / 3) {
+            break;
+        }
+        let positions = if samples.closed { 0..n } else { k..n - k + 1 };
+        for after in positions {
+            let (Some(a), Some(b)) = (
+                fit_line(samples.range(after - k, after)),
+                fit_line(samples.range(after, after + k)),
+            ) else {
+                continue;
+            };
+            let angle = angle_between(&a, &b);
+            let limit = (NOISE * 0.95).powi(2) * k as f64;
+            if angle < MIN_CORNER || a.error > limit || b.error > limit {
+                continue;
+            }
+            let smooth = cubic_error(samples.range(after - k, after + k));
+            let lines = a.error + b.error;
+            // Scarto per campione oltre quello dovuto al reticolo.
+            let gain = (smooth - lines) / (2 * k) as f64;
+            let near = |line: &Line, from: isize| {
+                samples
+                    .range(from, from + k)
+                    .all(|p| (p - line.origin).cross(line.direction).abs() <= ARM_REACH)
+            };
+            if gain > CORNER_GAIN
+                && smooth > CORNER_RATIO * lines
+                && near(&a, after - k)
+                && near(&b, after)
+            {
+                let corner = Corner {
+                    after,
+                    before_arm: a,
+                    after_arm: b,
+                };
+                found.push((gain, k, corner));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.after.cmp(&b.2.after)));
+    // Basta confrontarsi con gli spigoli già scelti più vicini sui due lati.
+    let mut kept: BTreeMap<isize, Corner> = BTreeMap::new();
+    for (_, k, corner) in found {
+        let at = corner.after;
+        let before = kept.range(..=at).next_back().map(|(p, _)| at - p);
+        let after = kept.range(at..).next().map(|(p, _)| p - at);
+        let (wrapped_before, wrapped_after) = if samples.closed {
+            (
+                kept.last_key_value().map(|(p, _)| (at + n - p).abs()),
+                kept.first_key_value().map(|(p, _)| (p + n - at).abs()),
+            )
+        } else {
+            (None, None)
+        };
+        let gap = [before, after, wrapped_before, wrapped_after]
+            .into_iter()
+            .flatten()
+            .min();
+        if gap.is_none_or(|gap| gap >= 3.max(k * 2 / 3)) {
+            kept.insert(at, corner);
+        }
+    }
+    kept.into_values().collect()
+}
+
+/// Scarto quadratico della migliore cubica parametrica, in x e in y, rispetto
+/// alla lunghezza della corda. Le quattro funzioni di base sono
+/// ortogonalizzate sui campioni.
+fn cubic_error(points: impl Iterator<Item = Point>) -> f64 {
+    let points: Vec<Point> = points.collect();
+    let t = chord_parameters(&points);
+    let mut residual = points;
+    let mut basis: Vec<Vec<f64>> = Vec::with_capacity(4);
+    for degree in 0..4 {
+        let mut v: Vec<f64> = t.iter().map(|t| (2.0 * t - 1.0).powi(degree)).collect();
+        for b in &basis {
+            let k: f64 = v.iter().zip(b).map(|(v, b)| v * b).sum();
+            v.iter_mut().zip(b).for_each(|(v, b)| *v -= k * b);
+        }
+        let norm = v.iter().map(|v| v * v).sum::<f64>().sqrt();
+        if norm < 1e-9 {
+            continue;
+        }
+        v.iter_mut().for_each(|v| *v /= norm);
+        let k = residual
+            .iter()
+            .zip(&v)
+            .fold(Point::default(), |k, (p, v)| k + *p * *v);
+        residual
+            .iter_mut()
+            .zip(&v)
+            .for_each(|(p, v)| *p = *p - k * *v);
+        basis.push(v);
+    }
+    residual.iter().map(|p| p.dot(*p)).sum()
+}
+
+/// Parametri tra 0 e 1 proporzionali alla lunghezza percorsa.
+fn chord_parameters(points: &[Point]) -> Vec<f64> {
+    let mut total = 0.0;
+    let mut out = Vec::with_capacity(points.len());
+    for (i, p) in points.iter().enumerate() {
+        if i > 0 {
+            total += (*p - points[i - 1]).length();
+        }
+        out.push(total);
+    }
+    if total > 0.0 {
+        out.iter_mut().for_each(|t| *t /= total);
+    }
+    out
+}
+
+/// Posizione e direzione del bordo vicino a un campione, stimate con una
+/// parabola locale. La finestra è la più ampia compatibile con il rumore.
+fn local_frame(points: &[Point], i: usize) -> (Point, Point) {
+    let reach = i.min(points.len() - 1 - i).min(14);
+    let mut best = None;
+    for m in 2..=reach {
+        let window = &points[i - m..=i + m];
+        let Some((value, slope, error)) = parabola(window) else {
+            break;
+        };
+        if m > 4 && error > NOISE.powi(2) * window.len() as f64 {
+            break;
+        }
+        if let Some(direction) = slope.unit() {
+            best = Some((value, direction));
+        }
+    }
+    best.unwrap_or_else(|| {
+        let (a, b) = (
+            points[i.saturating_sub(1)],
+            points[(i + 1).min(points.len() - 1)],
+        );
+        (points[i], (b - a).unit().unwrap_or(point(1.0, 0.0)))
+    })
+}
+
+/// Parabola parametrica sui campioni equispaziati di una finestra dispari:
+/// valore e derivata al centro, e scarto quadratico.
+fn parabola(window: &[Point]) -> Option<(Point, Point, f64)> {
+    let center = (window.len() / 2) as f64;
+    let (mut s2, mut s4) = (0.0, 0.0);
+    let (mut p0, mut p1, mut p2) = (Point::default(), Point::default(), Point::default());
+    for (i, p) in window.iter().enumerate() {
+        let u = i as f64 - center;
+        s2 += u * u;
+        s4 += u.powi(4);
+        p0 = p0 + *p;
+        p1 = p1 + *p * u;
+        p2 = p2 + *p * (u * u);
+    }
+    let n = window.len() as f64;
+    let det = n * s4 - s2 * s2;
+    if det <= 0.0 {
+        return None;
+    }
+    let a = (p0 * s4 - p2 * s2) * (1.0 / det);
+    let b = p1 * (1.0 / s2);
+    let c = (p2 * n - p0 * s2) * (1.0 / det);
+    // Conta solo la distanza perpendicolare: lungo il bordo i campioni non sono
+    // equispaziati.
+    let error = window
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let u = i as f64 - center;
+            let tangent = (b + c * (2.0 * u)).unit().unwrap_or_default();
+            (*p - (a + b * u + c * (u * u))).cross(tangent).powi(2)
+        })
+        .sum();
+    Some((a, b, error))
+}
+
+/// Catena chiusa senza spigoli: parte da un campione qualsiasi e si richiude
+/// con la stessa tangente.
+fn fit_smooth_loop(samples: &Samples, tolerance: f64) -> Curve {
+    let n = samples.points.len();
+    let reach = (n / 2).min(14) as isize;
+    let around: Vec<Point> = samples.range(-reach, reach + 1).collect();
+    let (start, tangent) = local_frame(&around, reach as usize);
+    let points: Vec<Point> = samples.range(1, n as isize).collect();
+    let mut segments = Vec::new();
+    // Una sola cubica non può richiudersi bene: si parte da due metà.
+    let middle = points.len() / 2;
+    let (split, direction) = local_frame(&points, middle);
+    fit_curved(
+        &points[..middle],
+        start,
+        split,
+        Some(tangent),
+        Some(direction * -1.0),
+        tolerance,
+        &mut segments,
+    );
+    fit_curved(
+        &points[middle + 1..],
+        split,
+        start,
+        Some(direction),
+        Some(tangent * -1.0),
+        tolerance,
+        &mut segments,
+    );
+    Curve { start, segments }
+}
+
+/// Adatta una cubica e, se non basta, divide il tratto mantenendo la tangente.
+/// Le tangenti puntano verso l'interno; `None` lascia libera la direzione.
+fn fit_curved(
+    points: &[Point],
+    from: Point,
+    to: Point,
+    start: Option<Point>,
+    end: Option<Point>,
+    tolerance: f64,
+    out: &mut Vec<Segment>,
+) {
+    let (c1, c2, worst, error, position) = fit_cubic(points, from, to, start, end);
+    let accepted = worst <= tolerance && error <= NOISE.powi(2) * points.len() as f64;
+    if accepted || points.len() < 8 {
+        out.push(Segment::Cubic(c1, c2, to));
+        return;
+    }
+    // Vicino agli estremi la stima della tangente avrebbe pochi campioni.
+    let margin = (points.len() / 4).max(3);
+    let split = position.clamp(margin, points.len() - 1 - margin);
+    let (middle, tangent) = local_frame(points, split);
+    let back = Some(tangent * -1.0);
+    fit_curved(&points[..split], from, middle, start, back, tolerance, out);
+    fit_curved(
+        &points[split + 1..],
+        middle,
+        to,
+        Some(tangent),
+        end,
+        tolerance,
+        out,
+    );
+}
+
+fn bezier([p0, p1, p2, p3]: [Point; 4], t: f64) -> (Point, Point, Point) {
+    let s = 1.0 - t;
+    let value =
+        p0 * (s * s * s) + p1 * (3.0 * s * s * t) + p2 * (3.0 * s * t * t) + p3 * (t * t * t);
+    let first = ((p1 - p0) * (s * s) + (p2 - p1) * (2.0 * s * t) + (p3 - p2) * (t * t)) * 3.0;
+    let second = ((p2 - p1 * 2.0 + p0) * s + (p3 - p2 * 2.0 + p1) * t) * 6.0;
+    (value, first, second)
+}
+
+/// Minimi quadrati sui punti di controllo interni, con riparametrizzazione di
+/// Newton. Restituisce i controlli, lo scarto massimo, quello quadratico totale
+/// e l'indice del campione peggiore.
+fn fit_cubic(
+    points: &[Point],
+    from: Point,
+    to: Point,
+    start: Option<Point>,
+    end: Option<Point>,
+) -> (Point, Point, f64, f64, usize) {
+    let mut all = Vec::with_capacity(points.len() + 2);
+    all.push(from);
+    all.extend_from_slice(points);
+    all.push(to);
+    let mut t = chord_parameters(&all);
+    let mut length = 0.0;
+    for pair in all.windows(2) {
+        length += (pair[1] - pair[0]).length();
+    }
+    let mut best: Option<(Point, Point, f64, f64, usize)> = None;
+    for _ in 0..6 {
+        let (c1, c2) = solve_controls(points, &t[1..], from, to, start, end, length);
+        let curve = [from, c1, c2, to];
+        let (mut worst, mut total, mut position) = (0.0, 0.0, points.len() / 2);
+        for (i, (p, t)) in points.iter().zip(&mut t[1..]).enumerate() {
+            let (value, first, second) = bezier(curve, *t);
+            let gap = value - *p;
+            let slope = first.dot(first) + gap.dot(second);
+            if slope > 1e-9 {
+                *t = (*t - gap.dot(first) / slope).clamp(0.0, 1.0);
+            }
+            let distance = (bezier(curve, *t).0 - *p).length().min(gap.length());
+            total += distance * distance;
+            if distance > worst {
+                (worst, position) = (distance, i);
+            }
+        }
+        if best.is_none_or(|b| total < b.3) {
+            best = Some((c1, c2, worst, total, position));
+        }
+    }
+    best.unwrap_or((from, to, 0.0, 0.0, 0))
+}
+
+fn solve_controls(
+    points: &[Point],
+    t: &[f64],
+    from: Point,
+    to: Point,
+    start: Option<Point>,
+    end: Option<Point>,
+    length: f64,
+) -> (Point, Point) {
+    // Ogni incognita sposta uno dei due controlli lungo una direzione.
+    let axes = [point(1.0, 0.0), point(0.0, 1.0)];
+    let directions = |fixed: Option<Point>| fixed.map_or(axes.to_vec(), |d| vec![d]);
+    let (first, second) = (directions(start), directions(end));
+    let split = first.len();
+    let unknowns: Vec<Point> = first.into_iter().chain(second).collect();
+    let n = unknowns.len();
+    // Un'attrazione debole verso i terzi della corda evita soluzioni degeneri
+    // quando i campioni sono pochi.
+    let third = length / 3.0;
+    let chord = (to - from) * (1.0 / 3.0);
+    let prior = |i: usize| match (i < split, if i < split { start } else { end }) {
+        (_, Some(_)) => third,
+        (true, None) => chord.dot(unknowns[i]),
+        (false, None) => -chord.dot(unknowns[i]),
+    };
+    let mut matrix = [[0.0f64; 5]; 4];
+    for (i, row) in matrix.iter_mut().enumerate().take(n) {
+        row[i] = 1e-3;
+        row[4] = 1e-3 * prior(i);
+    }
+    for (p, &t) in points.iter().zip(t) {
+        let s = 1.0 - t;
+        let (b1, b2) = (3.0 * s * s * t, 3.0 * s * t * t);
+        let base = from * (s * s * s + b1) + to * (t * t * t + b2);
+        let gap = *p - base;
+        let weight = |i: usize| if i < split { b1 } else { b2 };
+        for i in 0..n {
+            for j in 0..n {
+                matrix[i][j] += weight(i) * weight(j) * unknowns[i].dot(unknowns[j]);
+            }
+            matrix[i][4] += weight(i) * gap.dot(unknowns[i]);
+        }
+    }
+    let solution = solve(matrix, n);
+    let offset = |range: std::ops::Range<usize>, fixed: Option<Point>| {
+        let mut offset = Point::default();
+        for i in range {
+            offset = offset + unknowns[i] * solution[i];
+        }
+        let size = offset.length();
+        match fixed {
+            // La tangente non può invertirsi né la maniglia superare il tratto.
+            Some(d) if offset.dot(d) <= 0.05 * length => d * (0.05 * length),
+            _ if size > length => offset * (length / size),
+            _ => offset,
+        }
+    };
+    (from + offset(0..split, start), to + offset(split..n, end))
+}
+
+/// Eliminazione di Gauss con pivot su un sistema di `n` equazioni; i termini
+/// noti sono nell'ultima colonna.
+fn solve(mut m: [[f64; 5]; 4], n: usize) -> [f64; 4] {
+    for column in 0..n {
+        let pivot = (column..n)
+            .max_by(|&a, &b| m[a][column].abs().total_cmp(&m[b][column].abs()))
+            .unwrap_or(column);
+        m.swap(column, pivot);
+        if m[column][column].abs() < 1e-12 {
+            continue;
+        }
+        let top = m[column];
+        for row in m.iter_mut().take(n).skip(column + 1) {
+            let k = row[column] / top[column];
+            row.iter_mut().zip(top).for_each(|(v, t)| *v -= k * t);
+        }
+    }
+    let mut out = [0.0; 4];
+    for i in (0..n).rev() {
+        let rest: f64 = (i + 1..n).map(|j| m[i][j] * out[j]).sum();
+        if m[i][i].abs() >= 1e-12 {
+            out[i] = (m[i][4] - rest) / m[i][i];
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::palette::Indexed;
+    use crate::{regions, topology};
+
+    /// Rasterizza una forma campionando il centro dei pixel e restituisce la
+    /// curva del suo contorno.
+    fn trace(side: usize, inside: impl Fn(Point) -> bool) -> Curve {
+        let pixels = (0..side * side)
+            .map(|i| {
+                let p = point((i % side) as f64 + 0.5, (i / side) as f64 + 0.5);
+                u16::from(inside(p))
+            })
+            .collect();
+        let palette = vec![[255; 4], [0, 0, 0, 255]];
+        let mut indexed = Indexed { palette, pixels };
+        let regions = regions::segment(&mut indexed, side, side, 1);
+        let map = topology::build(&regions);
+        assert_eq!(map.chains.len(), 2);
+        let side = side as u32;
+        fit_all(&map, side, side, 0.6).remove(1)
+    }
+
+    fn flatten(curve: &Curve) -> Vec<Point> {
+        let mut out = Vec::new();
+        let mut from = curve.start;
+        for s in &curve.segments {
+            let points = match *s {
+                Segment::Line(p) => [
+                    from,
+                    from + (p - from) * (1.0 / 3.0),
+                    from + (p - from) * (2.0 / 3.0),
+                    p,
+                ],
+                Segment::Cubic(a, b, p) => [from, a, b, p],
+            };
+            out.extend((0..32).map(|i| bezier(points, f64::from(i) / 32.0).0));
+            from = s.end();
+        }
+        out
+    }
+
+    #[test]
+    fn circles_are_smooth_and_accurate() {
+        for radius in [5.3, 9.1, 17.4, 40.2, 97.7] {
+            let side = (radius * 2.0) as usize + 8;
+            let center = point(radius + 3.4, radius + 3.7);
+            let curve = trace(side, |p| (p - center).length() <= radius);
+            let lines = curve
+                .segments
+                .iter()
+                .filter(|s| matches!(s, Segment::Line(_)));
+            assert_eq!(lines.count(), 0, "raggio {radius}");
+            assert!(
+                curve.segments.len() <= 10,
+                "raggio {radius}: {}",
+                curve.segments.len()
+            );
+            let errors: Vec<f64> = flatten(&curve)
+                .iter()
+                .map(|p| ((*p - center).length() - radius).abs())
+                .collect();
+            let mean = errors.iter().sum::<f64>() / errors.len() as f64;
+            assert!(mean < 0.2, "raggio {radius}: errore medio {mean}");
+        }
+    }
+
+    #[test]
+    fn rotated_squares_have_four_exact_corners() {
+        for degrees in [0.0f64, 9.0, 20.0, 33.0, 45.0] {
+            let (sin, cos) = degrees.to_radians().sin_cos();
+            let center = point(30.2, 29.7);
+            let half = 17.3;
+            let curve = trace(60, |p| {
+                let d = p - center;
+                (d.x * cos + d.y * sin).abs() <= half && (d.y * cos - d.x * sin).abs() <= half
+            });
+            assert_eq!(curve.segments.len(), 4, "{degrees}°: {curve:?}");
+            for s in &curve.segments {
+                let distance = (s.end() - center).length();
+                assert!((distance - half * 2f64.sqrt()).abs() < 0.8, "{degrees}°");
+            }
+        }
+    }
+
+    #[test]
+    fn reversing_twice_is_the_identity() {
+        let curve = trace(40, |p| {
+            p.x + p.y * 0.3 < 25.0 && (p - point(5.0, 20.0)).length() < 18.0 && p.x > 2.0
+        });
+        assert_eq!(curve.reversed().reversed(), curve);
+        assert_eq!(
+            curve.reversed().start,
+            curve.segments[curve.segments.len() - 1].end()
+        );
+    }
+}

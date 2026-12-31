@@ -22,6 +22,7 @@ I primi cinque, più il benchmark ridotto, sono gli stessi controlli della CI.
 ## Struttura
 
 - `svi-core`: algoritmi puri. Nessun I/O, nessuna dipendenza dal browser, deve compilare in WASM.
+  Passaggi: `palette` → `regions` → `topology` → `fit` → `svg`. Ogni confine è una sola catena, adattata e arrotondata una volta e usata nei due versi: non adattare mai i due lati separatamente.
 - `svi-cli`: decodifica delle immagini ed elenco dei motori (`Engine`), usato anche da `svi-bench`.
 - `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
 - `svi-wasm`: solo binding su `svi-core`.
@@ -38,7 +39,7 @@ I primi cinque, più il benchmark ridotto, sono gli stessi controlli della CI.
 
 ## Linea di base e corpus
 
-- `bench/baseline/` si rigenera solo quando cambiano metriche, corpus o versione di VTracer, spiegando il motivo nel commit:
+- `bench/baseline/` si rigenera solo quando cambiano metriche, corpus, versione di VTracer o, a fine lavoro, i risultati di `svi`. I numeri di VTracer non devono cambiare insieme a quelli di `svi`. Spiegare il motivo nel commit, con miglioramenti e peggioramenti:
   `cargo run --release -p svi-bench -- run --out bench/baseline`
 - Dopo una modifica al corpus sintetico: `cargo run --release -p svi-bench -- corpus --update`.
 - Le immagini in `bench/corpus/real/` non vanno ricompresse: il manifest ne contiene l'impronta.

@@ -3,7 +3,7 @@
 - `corpus/synthetic/`: 24 SVG originali. I raster non sono nel repository: si rigenerano e `hashes.json` ne verifica i pixel.
 - `corpus/real/`: immagini reali, senza SVG di riferimento.
 - `reference/`: SVG prodotti da motori esterni, aggiunti a mano.
-- `baseline/`: risultati di VTracer, da confrontare con ogni versione successiva.
+- `baseline/`: risultati di VTracer e di `svi` all'ultima tappa, da confrontare con ogni versione successiva.
 
 ## Casi
 

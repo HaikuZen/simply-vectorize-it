@@ -19,7 +19,7 @@ use crate::metrics::{color, coverage, nodes, ssim};
 use crate::raster::{Raster, Vector};
 
 pub struct Settings {
-    /// Solo 48 e 128 px, varianti `aa` e `jpeg50`, senza immagini reali.
+    /// Solo 48 e 128 px, varianti `netto`, `aa` e `jpeg50`, senza immagini reali.
     pub quick: bool,
     /// Ripetizioni su cui calcolare il tempo mediano.
     pub repeats: usize,
@@ -292,7 +292,10 @@ pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
         corpus::real(root)?
     };
     let (sizes, variants): (&[u32], &[Variant]) = if settings.quick {
-        (&corpus::SIZES[..2], &[Variant::Smooth, Variant::Jpeg(50)])
+        (
+            &corpus::SIZES[..2],
+            &[Variant::Crisp, Variant::Smooth, Variant::Jpeg(50)],
+        )
     } else {
         (&corpus::SIZES, &Variant::ALL)
     };

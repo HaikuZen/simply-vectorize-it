@@ -26,7 +26,7 @@ enum Command {
     Run {
         #[arg(long, default_value = "bench/out")]
         out: PathBuf,
-        /// Solo 48 e 128 px, varianti `aa` e `jpeg50`, senza immagini reali.
+        /// Solo 48 e 128 px, varianti `netto`, `aa` e `jpeg50`, senza immagini reali.
         #[arg(long)]
         quick: bool,
         /// Ripetizioni per la misura del tempo.

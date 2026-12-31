@@ -59,9 +59,9 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 ## Tappe
 
 - [x] **M0** Workspace, CI, corpus, benchmark e linea di base con VTracer
-- [ ] **M1** Pipeline completa su immagini piatte senza anti-aliasing
+- [x] **M1** Pipeline completa su immagini piatte senza anti-aliasing, con confini condivisi tra regioni
 - [ ] **M2** Anti-aliasing e contorni sub-pixel
-- [ ] **M3** Topologia condivisa, angoli, fitting ottimale e primitive
+- [ ] **M3** Angoli, fitting ottimale e primitive
 - [ ] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
 - [ ] **M5** Robustezza JPEG e bassa risoluzione
 - [ ] **M6** Editor della segmentazione: unione regioni e modifica della palette
@@ -83,7 +83,9 @@ cargo run --release -p svi-cli -- convert logo.png logo.svg
 cargo run --release -p svi-bench -- run
 ```
 
-Per ora `svi convert` usa VTracer: il motore del progetto arriva da M1. Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
+Il motore del progetto è pensato, per ora, per immagini piatte senza anti-aliasing. Sulle altre dà un risultato valido ma con troppe regioni e troppi nodi: l'anti-aliasing arriva con M2, gli artefatti JPEG con M5. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
+
+Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
 
 ## Licenza
 

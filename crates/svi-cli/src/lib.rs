@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use image::{DynamicImage, ImageDecoder, ImageReader};
-use svi_core::{Limits, RgbaImage};
+use svi_core::{Limits, Options, RgbaImage};
 
 #[derive(Debug)]
 pub struct Error(pub String);
@@ -45,10 +45,16 @@ pub fn decode(bytes: &[u8], limits: &Limits) -> Result<RgbaImage, Error> {
     RgbaImage::new(width, height, rgba.into_raw(), limits).map_err(|e| Error(e.to_string()))
 }
 
-/// Motori disponibili. In M0 c'è solo VTracer, come linea di base: il motore
-/// del progetto arriverà in `svi-core` da M1.
+/// Converte con il motore del progetto.
+pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<String, Error> {
+    svi_core::vectorize(image, options).map_err(|error| Error(error.to_string()))
+}
+
+/// Motori disponibili: quello del progetto e VTracer, come linea di base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Engine {
+    /// Motore del progetto, in `svi-core`.
+    Svi,
     /// VTracer con la configurazione predefinita (livelli sovrapposti).
     Vtracer,
     /// VTracer predefinito, ma con confini condivisi tra regioni adiacenti.
@@ -56,16 +62,21 @@ pub enum Engine {
 }
 
 impl Engine {
-    pub const ALL: [Self; 2] = [Self::Vtracer, Self::VtracerCutout];
+    pub const ALL: [Self; 3] = [Self::Svi, Self::Vtracer, Self::VtracerCutout];
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Svi => "svi",
             Self::Vtracer => "vtracer",
             Self::VtracerCutout => "vtracer-cutout",
         }
     }
 
+    /// Converte con le impostazioni predefinite del motore.
     pub fn vectorize(self, image: &RgbaImage) -> Result<String, Error> {
+        if self == Self::Svi {
+            return vectorize(image, &Options::default());
+        }
         let mut config = vtracer::Config::default();
         if self == Self::VtracerCutout {
             config.hierarchical = vtracer::Hierarchical::Cutout;
