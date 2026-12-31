@@ -210,6 +210,99 @@ test("zoom e spostamento valgono per entrambi i riquadri", async () => {
   clean();
 });
 
+/** Tocca il punto dell'immagine indicato, in un riquadro. */
+async function tap(pane: string, x: number, y: number): Promise<void> {
+  const box = (await page.locator(`${pane} > *`).first().boundingBox())!;
+  const scale = box.width / Number.parseInt(await text("#source-info"), 10);
+  await page.mouse.click(box.x + x * scale, box.y + y * scale);
+}
+
+test("si uniscono forme e colori, con annulla e ripeti", async () => {
+  await open("bandiera.bmp", flag);
+  await converted();
+  const initial = await download();
+  assert.equal(await page.locator(".swatch").count(), 3);
+
+  // Forma con forma: il verde prende il rosso, ma non lo tocca.
+  await tap("#source", 10, 20);
+  assert.match(await text("#selected"), /Forma #008c45, 800 px/);
+  assert.equal(await page.locator("#result .veil").count(), 1);
+  await page.click("#merge");
+  await tap("#result", 50, 20);
+  await status(/3 forme.*2 colori/);
+  assert.ok(!(await download()).svg.includes("#008c45"));
+
+  // Poi il bianco: resta una forma sola.
+  await tap("#result", 30, 20);
+  await page.click("#merge");
+  await page.click(".swatch >> nth=0");
+  await status(/1 forme.*1 colori/);
+  assert.match(await text("#selected"), /2\.?400 px/);
+
+  await page.keyboard.press("Control+z");
+  await status(/3 forme.*2 colori/);
+  await page.click("#undo");
+  await status(/3 forme.*3 colori/);
+  assert.deepEqual(await download(), initial);
+  assert.ok(await page.isDisabled("#undo"));
+  await page.keyboard.press("Control+Shift+z");
+  await status(/3 forme.*2 colori/);
+  clean();
+});
+
+test("si cambia un colore, si rende trasparente e si eliminano le modifiche", async () => {
+  await open("bandiera.bmp", flag);
+  await converted();
+  const initial = await download();
+  await page.click(".swatch[aria-label^='#ffffff']");
+  assert.ok(await page.isVisible("#pick-color"));
+  await page.fill("#pick-color", "#123456");
+  await page.waitForSelector(".swatch[aria-label^='#123456'][aria-pressed=true]");
+  await page.waitForSelector("#clear:enabled");
+  assert.match((await download()).svg, /#123456/);
+
+  await page.click("#clear");
+  await status(/2 forme.*2 colori/);
+  assert.doesNotMatch((await download()).svg, /#123456|#ffffff/);
+
+  // I parametri del disegno restano liberi, quelli della segmentazione no.
+  assert.ok(await page.isDisabled("[name=minArea]"));
+  await page.locator("[name=tolerance]").fill("2");
+  await converted();
+  assert.ok(await page.isVisible("#locked"));
+  await page.click("[type=reset]");
+  await status(/2 forme.*2 colori/);
+  await page.click("#discard");
+  await status(/3 forme.*3 colori/);
+  assert.deepEqual(await download(), initial);
+  assert.ok(await page.isEnabled("[name=minArea]"));
+
+  // Una nuova immagine comincia senza modifiche né cronologia.
+  await open("cerchio.bmp", other);
+  await page.waitForSelector('#download[download="cerchio.svg"]');
+  assert.ok(await page.isDisabled("#undo"));
+  assert.equal(await page.locator(".veil").count(), 0);
+  clean();
+});
+
+test("si seleziona da tastiera, e trascinare non seleziona", async () => {
+  await open("cerchio.bmp", other);
+  await converted();
+  const pane = (await page.locator("#result").boundingBox())!;
+  await page.mouse.move(pane.x + 100, pane.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(pane.x + 140, pane.y + 100, { steps: 4 });
+  await page.mouse.up();
+  assert.ok(await page.isHidden("#selection"));
+  await page.focus("#result");
+  await page.keyboard.press("0");
+  await page.keyboard.press("Enter");
+  assert.match(await text("#selected"), /Forma #203040/);
+  await page.keyboard.press("Escape");
+  assert.ok(await page.isHidden("#selection"));
+  clean();
+});
+
 test("un file non valido dà un errore e lascia aperta l'immagine precedente", async () => {
   await open("rotto.png", Buffer.from("non sono un'immagine"));
   await status(/Immagine non aperta/);

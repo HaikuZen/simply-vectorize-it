@@ -1,6 +1,6 @@
 // Ciclo di vita del worker. Una conversione in WASM non si può fermare
 // dall'interno: per interromperla si sostituisce il worker.
-import type { Converted, Opened, Request, Response, Settings } from "./protocol.ts";
+import type { Converted, Edits, Opened, Request, Response, Settings } from "./protocol.ts";
 
 /** La richiesta è stata annullata o sostituita da una più recente. */
 export class Cancelled extends Error {}
@@ -40,12 +40,12 @@ export class Converter {
   }
 
   /** Converte l'ultimo file aperto, annullando la conversione in corso. */
-  async convert(settings: Settings): Promise<Converted> {
+  async convert(settings: Settings, edits: Edits): Promise<Converted> {
     this.cancel();
     const turn = this.#turn;
     if (!this.#file) throw new Error("nessuna immagine aperta");
     if (!this.#loaded) await this.#open(this.#file, turn);
-    return this.#call<Converted>((id) => ({ kind: "convert", id, settings }), turn);
+    return this.#call<Converted>((id) => ({ kind: "convert", id, settings, edits }), turn);
   }
 
   cancel(): void {

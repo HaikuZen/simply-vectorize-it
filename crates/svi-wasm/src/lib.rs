@@ -1,6 +1,6 @@
 //! Binding WebAssembly di `svi-decode` e `svi-core`.
 
-use svi_core::{Limits, Options, RgbaImage};
+use svi_core::{Drawing, Edits, Limits, Options, RgbaImage, Segmentation};
 use wasm_bindgen::prelude::*;
 
 fn fail(error: impl std::fmt::Display) -> JsError {
@@ -116,8 +116,73 @@ impl Picture {
         self.0.pixels().to_vec()
     }
 
-    /// Converte in SVG.
-    pub fn vectorize(&self, settings: &Settings) -> Result<String, JsError> {
-        svi_core::vectorize(&self.0, &settings.0).map_err(fail)
+    /// Divide in regioni; dei parametri usa numero di colori e area minima.
+    pub fn segment(&self, settings: &Settings) -> Result<Parts, JsError> {
+        Segmentation::new(&self.0, &settings.0)
+            .map(Parts)
+            .map_err(fail)
+    }
+}
+
+/// Segmentazione, da disegnare con o senza modifiche.
+#[wasm_bindgen]
+pub struct Parts(Segmentation);
+
+#[wasm_bindgen]
+impl Parts {
+    /// Regione di ogni pixel, a partire da 1.
+    pub fn labels(&self) -> Vec<u32> {
+        self.0.labels().to_vec()
+    }
+
+    /// Indice nella palette di ogni regione; la posizione 0 non è usata.
+    pub fn colors(&self) -> Vec<u16> {
+        self.0.colors().to_vec()
+    }
+
+    /// Colori RGBA, quattro byte ciascuno.
+    pub fn palette(&self) -> Vec<u8> {
+        self.0.palette().as_flattened().to_vec()
+    }
+
+    /// Disegna l'SVG. `palette` è la palette modificata, `regions` e `colors`
+    /// sono le regioni ricolorate con il loro nuovo indice.
+    pub fn draw(
+        &self,
+        settings: &Settings,
+        palette: &[u8],
+        regions: &[u32],
+        colors: &[u16],
+    ) -> Result<Sketch, JsError> {
+        let (entries, rest) = palette.as_chunks::<4>();
+        if !rest.is_empty() || regions.len() != colors.len() {
+            return Err(fail("modifiche incomplete"));
+        }
+        let edits = Edits {
+            // La palette di partenza non è una modifica.
+            palette: (entries != self.0.palette()).then(|| entries.to_vec()),
+            regions: regions
+                .iter()
+                .copied()
+                .zip(colors.iter().copied())
+                .collect(),
+        };
+        self.0.draw(&edits, &settings.0).map(Sketch).map_err(fail)
+    }
+}
+
+/// Un SVG con la corrispondenza tra regioni di partenza e disegnate.
+#[wasm_bindgen]
+pub struct Sketch(Drawing);
+
+#[wasm_bindgen]
+impl Sketch {
+    pub fn svg(&self) -> String {
+        self.0.svg.clone()
+    }
+
+    /// Per ogni regione di partenza, quella disegnata a cui appartiene.
+    pub fn groups(&self) -> Vec<u32> {
+        self.0.groups.clone()
     }
 }

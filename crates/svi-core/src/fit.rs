@@ -1361,12 +1361,8 @@ mod tests {
         assert_eq!(map.chains.len(), 2);
         let side = side as u32;
         {
-            let edges = Edges::new(
-                vec![[0.0; 4]; (side * side) as usize],
-                &indexed.palette,
-                &regions,
-                0.0,
-            );
+            let pixels = vec![[0.0; 4]; (side * side) as usize];
+            let edges = Edges::new(&pixels, &indexed.palette, &regions, 0.0);
             fit_all(&map, &edges, side, side, 0.6)
         }
         .remove(1)

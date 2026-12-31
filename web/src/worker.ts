@@ -1,13 +1,30 @@
 // Decodifica e converte fuori dal thread della pagina, che resta reattiva.
-import { initSync, Picture, Settings as WasmSettings } from "../pkg/svi_wasm.js";
-import type { Converted, Opened, Request, Response, Settings } from "./protocol.ts";
+import { initSync, Parts, Picture, Settings as WasmSettings } from "../pkg/svi_wasm.js";
+import type {
+  Converted,
+  Edits,
+  Opened,
+  Parts as SentParts,
+  Request,
+  Response,
+  Settings,
+} from "./protocol.ts";
 
 const send = (message: Response, transfer: Transferable[] = []) =>
   self.postMessage(message, { transfer });
 
 let picture: Picture | undefined;
+/** Segmentazione dell'ultima conversione, con i parametri da cui dipende. */
+let parts: Parts | undefined;
+let partsKey = "";
+
+function forgetParts(): void {
+  parts?.free();
+  parts = undefined;
+}
 
 function open(file: ArrayBuffer): Opened {
+  forgetParts();
   picture?.free();
   picture = undefined;
   picture = Picture.decode(new Uint8Array(file));
@@ -25,7 +42,7 @@ function open(file: ArrayBuffer): Opened {
   return { width: picture.width, height: picture.height, rgba, defaults };
 }
 
-function convert(wanted: Settings): Converted {
+function convert(wanted: Settings, edits: Edits): Converted {
   if (!picture) throw new Error("nessuna immagine aperta");
   const settings = new WasmSettings();
   try {
@@ -36,8 +53,27 @@ function convert(wanted: Settings): Converted {
     settings.groupByColor = wanted.groupByColor;
     settings.sealSeams = wanted.sealSeams;
     const start = performance.now();
-    const svg = picture.vectorize(settings);
-    return { svg, milliseconds: performance.now() - start };
+    const key = `${wanted.colors}/${wanted.minArea}`;
+    const fresh = !parts || key !== partsKey;
+    if (!parts || fresh) {
+      forgetParts();
+      parts = picture.segment(settings);
+      partsKey = key;
+    }
+    const sketch = parts.draw(
+      settings,
+      edits.palette ?? parts.palette(),
+      Uint32Array.from(edits.regions.keys()),
+      Uint16Array.from(edits.regions.values()),
+    );
+    const svg = sketch.svg();
+    const groups = sketch.groups() as Converted["groups"];
+    sketch.free();
+    const milliseconds = performance.now() - start;
+    const sent = fresh
+      ? ({ labels: parts.labels(), colors: parts.colors(), palette: parts.palette() } as SentParts)
+      : undefined;
+    return { svg, milliseconds, parts: sent, groups };
   } finally {
     settings.free();
   }
@@ -54,7 +90,9 @@ self.addEventListener("message", ({ data }: MessageEvent<Request>) => {
       const result = open(data.file);
       send({ kind: "done", id, result }, [result.rgba.buffer]);
     } else {
-      send({ kind: "done", id, result: convert(data.settings) });
+      const result = convert(data.settings, data.edits);
+      const buffers = [result.groups, ...Object.values(result.parts ?? {})].map((a) => a.buffer);
+      send({ kind: "done", id, result }, buffers);
     }
   } catch (error) {
     // Un arresto del WASM, di solito per memoria esaurita, lascia lo stato

@@ -17,15 +17,37 @@ export interface Opened {
   defaults: Settings;
 }
 
+/** Divisione dell'immagine in regioni, numerate da 1. */
+export interface Parts {
+  /** Regione di ogni pixel, riga per riga. */
+  labels: Uint32Array<ArrayBuffer>;
+  /** Indice nella palette di ogni regione. */
+  colors: Uint16Array<ArrayBuffer>;
+  /** Quattro byte RGBA per colore. */
+  palette: Uint8Array<ArrayBuffer>;
+}
+
+/** Modifiche alla segmentazione. Non si cambiano sul posto. */
+export interface Edits {
+  /** `null` lascia quella di partenza. */
+  readonly palette: Uint8Array<ArrayBuffer> | null;
+  /** Nuovo indice nella palette per alcune regioni. */
+  readonly regions: ReadonlyMap<number, number>;
+}
+
 export interface Converted {
   svg: string;
   milliseconds: number;
+  /** Presente quando la segmentazione è stata ricalcolata. */
+  parts: Parts | undefined;
+  /** Per ogni regione, quella disegnata a cui appartiene dopo le modifiche. */
+  groups: Uint32Array<ArrayBuffer>;
 }
 
 export type Request =
   | { kind: "start"; module: WebAssembly.Module }
   | { kind: "open"; id: number; file: ArrayBuffer }
-  | { kind: "convert"; id: number; settings: Settings };
+  | { kind: "convert"; id: number; settings: Settings; edits: Edits };
 
 export type Response =
   | { kind: "done"; id: number; result: Opened | Converted }

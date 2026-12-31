@@ -17,12 +17,13 @@ mod palette;
 mod primitive;
 mod regions;
 mod seam;
+mod segmentation;
 mod svg;
 mod topology;
 
 use std::fmt;
 
-use mixture::{Blend, blend, unblend};
+pub use segmentation::{Drawing, Edits, Segmentation};
 
 /// Regioni massime dopo la fusione di quelle piccole: oltre, l'SVG sarebbe
 /// inutilizzabile e la memoria necessaria eccessiva.
@@ -85,57 +86,8 @@ impl Options {
 
 /// Converte un'immagine in SVG. A parità di ingresso il risultato è identico.
 pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<String, Error> {
-    options.check()?;
-    let (width, height) = (image.width as usize, image.height as usize);
-    let raw = image.pixels.as_chunks::<4>().0;
-    let mut pixels: Vec<Blend> = raw.iter().map(|&p| blend(p)).collect();
-    let noise = denoise::estimate(&pixels, width, height);
-    let mut indexed;
-    let mut regions;
-    if noise > 0.0 {
-        pixels = denoise::smooth(pixels, width, height, noise);
-        let source = denoise::climb(&pixels, width, height, noise);
-        let resolved: Vec<[u8; 4]> = source
-            .iter()
-            .map(|&i| unblend(&pixels[i as usize]))
-            .collect();
-        let same = (noise * NOISY_COLOR).max(MIN_NOISY_COLOR);
-        indexed = palette::build(&resolved, options.colors, same);
-        regions = regions::segment(&mut indexed, width, height, options.min_area);
-        if regions.areas.len() > 4 * MAX_REGIONS {
-            return Err(Error::TooComplex);
-        }
-        let limit = (noise * NOISY_MERGE).max(MIN_NOISY_MERGE).powi(2);
-        merge::merge(&regions, &mut indexed, &resolved, f64::from(limit));
-        regions = regions::segment(&mut indexed, width, height, options.min_area);
-        palette::repaint(&mut indexed, raw, |i| source[i] == i as u32);
-    } else {
-        let resolved = mixture::resolve(image);
-        indexed = palette::build(&resolved, options.colors, palette::SAME_COLOR);
-        regions = regions::segment(&mut indexed, width, height, options.min_area);
-    }
-    indexed.pixels = Vec::new();
-    if regions.areas.len() - 1 > MAX_REGIONS {
-        return Err(Error::TooComplex);
-    }
-    let topology = topology::build(&regions);
-    let curves = {
-        let edges = edge::Edges::new(pixels, &indexed.palette, &regions, noise);
-        fit::fit_all(
-            &topology,
-            &edges,
-            image.width,
-            image.height,
-            options.tolerance,
-        )
-    };
-    Ok(svg::write(
-        &regions,
-        &indexed.palette,
-        &topology,
-        &curves,
-        options,
-    ))
+    let drawing = Segmentation::new(image, options)?.draw(&Edits::default(), options)?;
+    Ok(drawing.svg)
 }
 
 /// Limiti applicati prima di allocare o elaborare un'immagine.
@@ -187,6 +139,8 @@ pub enum Error {
         actual: u64,
     },
     InvalidOption(&'static str),
+    /// La modifica non corrisponde alla segmentazione.
+    InvalidEdit(&'static str),
     /// Troppe regioni distinte per un SVG utilizzabile.
     TooComplex,
 }
@@ -202,6 +156,7 @@ impl fmt::Display for Error {
                 write!(f, "attesi {expected} byte RGBA, ricevuti {actual}")
             }
             Self::InvalidOption(message) => write!(f, "parametro non valido: {message}"),
+            Self::InvalidEdit(message) => write!(f, "modifica non valida: {message}"),
             Self::TooComplex => write!(
                 f,
                 "immagine troppo complessa: aumentare l'area minima o ridurre i colori"
@@ -376,6 +331,149 @@ mod tests {
         let clear = halves([0; 4]);
         assert!(!clear.contains("stroke-width"), "{clear}");
         assert!(clear.contains("d=\"M60 30L60 90\"") || clear.contains("d=\"M60 90L60 30\""));
+    }
+
+    /// Due metà affiancate, rossa e blu, su fondo bianco, a frazioni di pixel.
+    fn soft_halves() -> RgbaImage {
+        let cover = |p: u32, a: f64, b: f64| {
+            (b.min(f64::from(p) + 1.0) - a.max(f64::from(p))).clamp(0.0, 1.0)
+        };
+        image(80, 60, |x, y| {
+            let row = cover(y, 8.6, 45.4);
+            let (red, blue) = (cover(x, 10.3, 40.6) * row, cover(x, 40.6, 71.8) * row);
+            let white = 1.0 - red - blue;
+            let level = |v: f64| (255.0 * v).round() as u8;
+            [level(red + white), level(white), level(blue + white), 255]
+        })
+    }
+
+    /// Regione di `soft_halves` che contiene un pixel, con il suo colore.
+    fn at(parts: &Segmentation, x: usize, y: usize) -> (u32, u16) {
+        let region = parts.labels()[y * 80 + x];
+        (region, parts.colors()[region as usize])
+    }
+
+    #[test]
+    fn merging_regions_keeps_the_outline() {
+        let options = Options::default();
+        let parts = Segmentation::new(&soft_halves(), &options).unwrap();
+        let plain = parts.draw(&Edits::default(), &options).unwrap();
+        assert_eq!(shapes(&plain.svg) - plain.svg.matches("stroke=").count(), 3);
+        assert_eq!(plain.groups, [0, 1, 2, 3]);
+
+        let ((red, _), (blue, color)) = (at(&parts, 20, 30), at(&parts, 60, 30));
+        let edits = Edits {
+            regions: vec![(red, color)],
+            ..Edits::default()
+        };
+        let merged = parts.draw(&edits, &options).unwrap();
+        assert_eq!(shapes(&merged.svg), 2, "{}", merged.svg);
+        assert_eq!(merged.groups[red as usize], merged.groups[blue as usize]);
+        // Il lato rosso resta nella posizione che dicevano i pixel rossi.
+        let found = attributes(
+            &merged.svg,
+            "rect",
+            "#0000ff",
+            ["x", "y", "width", "height"],
+        );
+        for (a, b) in found.into_iter().zip([10.3, 8.6, 61.5, 36.8]) {
+            assert!((a - b).abs() < 0.05, "{}", merged.svg);
+        }
+        assert_eq!(merged, parts.draw(&edits, &options).unwrap());
+    }
+
+    #[test]
+    fn palette_edits_change_only_colors() {
+        let options = Options::default();
+        let parts = Segmentation::new(&soft_halves(), &options).unwrap();
+        let plain = parts.draw(&Edits::default(), &options).unwrap().svg;
+        let (_, red) = at(&parts, 20, 30);
+        let (_, white) = at(&parts, 1, 1);
+        let draw = |index: u16, color: [u8; 4]| {
+            let mut palette = parts.palette().to_vec();
+            palette[usize::from(index)] = color;
+            let edits = Edits {
+                palette: Some(palette),
+                ..Edits::default()
+            };
+            parts.draw(&edits, &options).unwrap().svg
+        };
+        let same = |svg: &str| {
+            let mut lines: Vec<String> = svg.lines().map(str::to_owned).collect();
+            lines.sort();
+            lines
+        };
+        assert_eq!(
+            same(&draw(red, [0, 128, 0, 255])),
+            same(&plain.replace("#ff0000", "#008000"))
+        );
+        // Rendere uguali due colori unisce le regioni vicine.
+        assert_eq!(shapes(&draw(red, [0, 0, 255, 255])), 2);
+        // Uno sfondo trasparente non si disegna.
+        let clear = draw(white, [1, 2, 3, 0]);
+        assert!(
+            !clear.contains("#ffffff") && !clear.contains("#010203"),
+            "{clear}"
+        );
+    }
+
+    #[test]
+    fn invalid_edits_are_errors() {
+        let options = Options::default();
+        let parts = Segmentation::new(&soft_halves(), &options).unwrap();
+        let colors = parts.palette().len();
+        for (palette, regions) in [
+            (Some(vec![RED; colors + 1]), vec![]),
+            (Some(vec![]), vec![]),
+            (None, vec![(0, 0)]),
+            (None, vec![(99, 0)]),
+            (None, vec![(1, colors as u16)]),
+        ] {
+            let edits = Edits { palette, regions };
+            assert!(matches!(
+                parts.draw(&edits, &options),
+                Err(Error::InvalidEdit(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn any_edit_of_a_messy_image_is_drawn() {
+        let options = Options {
+            min_area: 0,
+            ..Options::default()
+        };
+        let mut next = 1u32;
+        let mut random = |n: u32| {
+            next = next.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (next >> 16) % n
+        };
+        for side in [2, 5, 24] {
+            let cells: Vec<u32> = (0..side * side).map(|_| random(4)).collect();
+            let messy = image(side, side, |x, y| {
+                [WHITE, RED, [0, 0, 255, 255], [0; 4]][cells[(y * side + x) as usize] as usize]
+            });
+            let parts = Segmentation::new(&messy, &options).unwrap();
+            let (regions, colors) = (parts.colors().len() as u32, parts.palette().len() as u32);
+            for _ in 0..60 {
+                let count = random(regions);
+                let edits = Edits {
+                    regions: (0..count)
+                        .map(|_| (1 + random(regions - 1), random(colors) as u16))
+                        .collect(),
+                    ..Edits::default()
+                };
+                let drawing = parts.draw(&edits, &options).unwrap();
+                assert_eq!(drawing.groups.len(), parts.colors().len());
+            }
+            // Un colore solo per tutto: resta l'immagine intera.
+            let edits = Edits {
+                regions: (1..regions).map(|r| (r, 0)).collect(),
+                ..Edits::default()
+            };
+            let one = parts.draw(&edits, &options).unwrap();
+            assert!(one.groups[1..].iter().all(|&g| g == 1));
+        }
     }
 
     #[test]

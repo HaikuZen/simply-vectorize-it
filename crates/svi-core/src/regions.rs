@@ -85,15 +85,12 @@ fn connect(pixels: &[u16], w: usize, h: usize) -> Regions {
                 let (i, j) = (sets.find(i as u32), sets.find(j as u32));
                 size[i as usize].min(size[j as usize])
             };
-            let main = p(a) == p(d);
-            let anti = p(b) == p(c);
-            let saddle = match (main, anti) {
-                (false, false) => continue,
-                (true, false) => Saddle::Main,
-                (false, true) => Saddle::Anti,
-                (true, true) if smallest(a, d) <= smallest(b, c) => Saddle::Main,
-                (true, true) => Saddle::Anti,
-            };
+            let saddle = choose(p(a) == p(d), p(b) == p(c), || {
+                smallest(a, d) <= smallest(b, c)
+            });
+            if saddle == Saddle::None {
+                continue;
+            }
             saddles[y * (w + 1) + x] = saddle;
             joins.push(if saddle == Saddle::Main {
                 (a, d)
@@ -127,6 +124,86 @@ fn connect(pixels: &[u16], w: usize, h: usize) -> Regions {
         colors,
         areas,
         saddles,
+    }
+}
+
+/// Assegna un colore a ogni regione e unisce quelle vicine che ne hanno uno
+/// uguale. Nessuna regione si spezza, nemmeno dove è unita solo in diagonale.
+/// Restituisce anche la nuova regione di ognuna di quelle di partenza.
+pub fn regroup(regions: &Regions, colors: &[u16]) -> (Regions, Vec<u32>) {
+    let (w, h) = (regions.width, regions.height);
+    let labels = &regions.labels;
+    let mut sets = Sets((0..colors.len() as u32).collect());
+    let same = |a: u32, b: u32| colors[a as usize] == colors[b as usize];
+    for i in 0..labels.len() {
+        if i % w > 0 && same(labels[i], labels[i - 1]) {
+            sets.union(labels[i], labels[i - 1]);
+        }
+        if i >= w && same(labels[i], labels[i - w]) {
+            sets.union(labels[i], labels[i - w]);
+        }
+    }
+    let mut size = vec![0u32; colors.len()];
+    for region in 1..colors.len() as u32 {
+        size[sets.find(region) as usize] += regions.areas[region as usize];
+    }
+    let mut saddles = regions.saddles.clone();
+    let mut joins = Vec::new();
+    for y in 1..h {
+        for x in 1..w {
+            let i = y * w + x;
+            let [a, b, c, d] = [i - w - 1, i - w, i - 1, i].map(|i| labels[i]);
+            let saddle = &mut saddles[y * (w + 1) + x];
+            if same(a, b) || same(a, c) || same(d, b) || same(d, c) {
+                *saddle = Saddle::None;
+            } else if *saddle == Saddle::None {
+                let mut smallest =
+                    |i, j| size[sets.find(i) as usize].min(size[sets.find(j) as usize]);
+                *saddle = choose(same(a, d), same(b, c), || smallest(a, d) <= smallest(b, c));
+                match saddle {
+                    Saddle::None => {}
+                    Saddle::Main => joins.push((a, d)),
+                    Saddle::Anti => joins.push((b, c)),
+                }
+            }
+        }
+    }
+    for (a, b) in joins {
+        sets.union(a, b);
+    }
+
+    let mut groups = vec![0; colors.len()];
+    let mut out = Regions {
+        width: w,
+        height: h,
+        labels: Vec::new(),
+        colors: vec![0],
+        areas: vec![0],
+        saddles,
+    };
+    for region in 1..colors.len() {
+        // La radice è la regione più bassa del gruppo, quindi già numerata.
+        let root = sets.find(region as u32) as usize;
+        if root == region {
+            groups[region] = out.colors.len() as u32;
+            out.colors.push(colors[region]);
+            out.areas.push(0);
+        }
+        groups[region] = groups[root];
+        out.areas[groups[region] as usize] += regions.areas[region];
+    }
+    out.labels = labels.iter().map(|&l| groups[l as usize]).collect();
+    (out, groups)
+}
+
+/// Coppia da unire in un vertice a scacchiera, dati i colori uguali in
+/// diagonale; `prefer_main` decide se lo sono entrambe.
+fn choose(main: bool, anti: bool, prefer_main: impl FnOnce() -> bool) -> Saddle {
+    match (main, anti) {
+        (false, false) => Saddle::None,
+        (true, true) if !prefer_main() => Saddle::Anti,
+        (true, _) => Saddle::Main,
+        (false, true) => Saddle::Anti,
     }
 }
 
