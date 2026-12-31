@@ -58,7 +58,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 
 ## Tappe
 
-- [ ] **M0** Workspace, CI, corpus, benchmark e linea di base con VTracer
+- [x] **M0** Workspace, CI, corpus, benchmark e linea di base con VTracer
 - [ ] **M1** Pipeline completa su immagini piatte senza anti-aliasing
 - [ ] **M2** Anti-aliasing e contorni sub-pixel
 - [ ] **M3** Topologia condivisa, angoli, fitting ottimale e primitive
