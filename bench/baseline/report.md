@@ -2,7 +2,7 @@
 
 - Modalità: completa
 - Casi sintetici: 384
-- Motori: esterno, svi, vtracer, vtracer-cutout
+- Motori: svi, vector-magic, vtracer, vtracer-cutout
 - Tempo: mediana di 3 esecuzioni, un motore alla volta
 
 Salvo indicazione contraria i valori sono medie sui casi. Più basso è meglio, tranne SSIM. Le definizioni sono in `bench/README.md`.
@@ -11,28 +11,11 @@ Salvo indicazione contraria i valori sono medie sui casi. Più basso è meglio, 
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| svi | 384 | 0,75 | 2,99 | 3,51 | 0,26 | 0,9704 | 0,197 (0,5%) | 1,946 (30,1%) | 1650 | 192 | 0,0 | 4,8 |
+| svi | 384 | 0,66 | 2,66 | 2,97 | 0,26 | 0,9760 | 0,157 (0,4%) | 1,945 (29,3%) | 1278 | 147 | 0,0 | 5,4 |
 | vtracer | 384 | 1,62 | 6,22 | 6,23 | 0,85 | 0,9395 | 0,661 (4,8%) | 0,911 (22,7%) | 279 | 29 | 0,0 | 0,0 |
 | vtracer-cutout | 384 | 1,51 | 5,79 | 5,03 | 0,88 | 0,9375 | 0,537 (2,6%) | 0,773 (21,2%) | 502 | 28 | 0,0 | 176,9 |
 
-Gli SVG originali hanno in media – nodi.
-
-### esterno
-
-Per variante di ingresso:
-
-| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-
-Per dimensione:
-
-| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-
-Per categoria:
-
-| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+Gli SVG originali hanno in media 16 nodi.
 
 ### svi
 
@@ -40,45 +23,62 @@ Per variante di ingresso:
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| netto | 96 | 0,29 | 1,27 | 1,66 | 0,03 | 0,9854 | 0,137 (0,1%) | 1,291 (6,5%) | 40 | 6 | 0,0 | 2,0 |
-| aa | 96 | 0,37 | 1,43 | 2,05 | 0,03 | 0,9762 | 0,174 (0,7%) | 1,309 (6,6%) | 128 | 22 | 0,0 | 2,0 |
-| jpeg85 | 96 | 0,91 | 3,83 | 4,47 | 0,31 | 0,9645 | 0,232 (0,6%) | 2,170 (45,0%) | 2221 | 262 | 0,0 | 5,4 |
-| jpeg50 | 96 | 1,42 | 5,45 | 5,85 | 0,70 | 0,9555 | 0,244 (0,5%) | 3,012 (62,5%) | 4212 | 476 | 0,0 | 9,4 |
+| netto | 96 | 0,29 | 1,27 | 1,66 | 0,03 | 0,9852 | 0,138 (0,1%) | 1,292 (6,5%) | 43 | 6 | 0,0 | 2,0 |
+| aa | 96 | 0,14 | 0,47 | 0,67 | 0,03 | 0,9915 | 0,059 (0,1%) | 1,219 (6,4%) | 58 | 6 | 0,0 | 2,0 |
+| jpeg85 | 96 | 0,84 | 3,42 | 3,96 | 0,31 | 0,9701 | 0,198 (0,7%) | 2,264 (44,1%) | 1649 | 200 | 0,0 | 5,4 |
+| jpeg50 | 96 | 1,37 | 5,48 | 5,59 | 0,69 | 0,9572 | 0,233 (0,8%) | 3,004 (60,1%) | 3361 | 374 | 0,0 | 11,9 |
 
 Per dimensione:
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| 48 px | 96 | 1,72 | 7,59 | 4,09 | 0,54 | 0,9284 | 0,231 (1,1%) | 0,985 (28,1%) | 383 | 50 | 0,0 | 3,9 |
-| 128 px | 96 | 0,65 | 2,60 | 3,51 | 0,22 | 0,9741 | 0,192 (0,4%) | 1,524 (30,3%) | 966 | 117 | 0,0 | 2,5 |
-| 256 px | 96 | 0,37 | 1,22 | 3,26 | 0,16 | 0,9864 | 0,182 (0,2%) | 2,132 (31,2%) | 1810 | 211 | 0,0 | 4,4 |
-| 512 px | 96 | 0,25 | 0,57 | 3,17 | 0,14 | 0,9927 | 0,182 (0,1%) | 3,142 (30,9%) | 3442 | 388 | 0,0 | 8,3 |
+| 48 px | 96 | 1,50 | 6,42 | 3,39 | 0,53 | 0,9461 | 0,183 (0,8%) | 0,917 (26,3%) | 325 | 42 | 0,0 | 4,4 |
+| 128 px | 96 | 0,58 | 2,52 | 2,95 | 0,22 | 0,9771 | 0,153 (0,4%) | 1,510 (29,7%) | 796 | 94 | 0,0 | 3,6 |
+| 256 px | 96 | 0,34 | 1,15 | 2,82 | 0,16 | 0,9875 | 0,147 (0,3%) | 2,127 (30,3%) | 1380 | 158 | 0,0 | 4,5 |
+| 512 px | 96 | 0,23 | 0,55 | 2,73 | 0,14 | 0,9934 | 0,145 (0,3%) | 3,226 (30,8%) | 2610 | 292 | 0,0 | 9,1 |
 
 Per categoria:
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| adiacenza | 48 | 0,70 | 2,65 | 3,80 | 0,32 | 0,9731 | 0,184 (0,3%) | 1,324 (31,6%) | 1751 | 205 | 0,0 | 31,7 |
-| angoli | 32 | 0,72 | 3,07 | 3,31 | 0,23 | 0,9708 | 0,178 (0,7%) | 1,053 (26,4%) | 1567 | 192 | 0,0 | 1,0 |
-| contrasto | 32 | 0,36 | 0,70 | 0,80 | 0,31 | 0,9901 | 0,220 (0,3%) | 0,427 (8,0%) | 232 | 32 | 0,0 | 0,0 |
-| curve | 32 | 0,66 | 2,63 | 3,80 | 0,25 | 0,9766 | 0,174 (0,2%) | 1,300 (33,2%) | 1680 | 205 | 0,0 | 1,3 |
-| fori | 32 | 1,13 | 4,73 | 3,84 | 0,38 | 0,9715 | 0,161 (0,0%) | 1,299 (32,4%) | 3327 | 386 | 0,0 | 1,4 |
-| lettere | 32 | 0,80 | 3,97 | 3,76 | 0,10 | 0,9735 | 0,200 (0,5%) | 0,739 (17,9%) | 1278 | 165 | 0,0 | 0,8 |
-| loghi | 32 | 1,07 | 4,51 | 3,64 | 0,33 | 0,9688 | 0,176 (0,2%) | 0,993 (26,8%) | 2351 | 282 | 0,0 | 2,4 |
-| primitive | 48 | 0,48 | 1,61 | 3,90 | 0,18 | 0,9805 | 0,198 (0,2%) | 1,168 (31,1%) | 824 | 99 | 0,0 | 0,1 |
-| sfumature | 32 | 0,82 | 3,04 | 3,79 | 0,47 | 0,9508 | 0,222 (0,1%) | 12,079 (77,9%) | 1484 | 139 | 0,0 | 0,5 |
-| trasparenza | 32 | 0,70 | 2,69 | 3,24 | 0,29 | 0,9735 | 0,213 (0,2%) | 1,087 (28,3%) | 1508 | 181 | 0,0 | 1,1 |
-| tratti | 32 | 0,92 | 4,18 | 4,33 | 0,07 | 0,9387 | 0,241 (2,6%) | 0,633 (16,8%) | 2512 | 259 | 0,0 | 0,1 |
+| adiacenza | 48 | 0,68 | 2,50 | 3,63 | 0,32 | 0,9728 | 0,165 (0,4%) | 1,373 (31,3%) | 1584 | 183 | 0,0 | 33,8 |
+| angoli | 32 | 0,66 | 2,69 | 2,67 | 0,26 | 0,9738 | 0,125 (0,8%) | 1,100 (28,7%) | 1152 | 137 | 0,0 | 0,9 |
+| contrasto | 32 | 0,34 | 0,68 | 0,67 | 0,30 | 0,9940 | 0,152 (0,7%) | 0,359 (9,3%) | 124 | 17 | 0,0 | 0,0 |
+| curve | 32 | 0,59 | 2,48 | 3,41 | 0,23 | 0,9800 | 0,149 (0,2%) | 1,224 (30,8%) | 1365 | 170 | 0,0 | 1,8 |
+| fori | 32 | 1,05 | 4,39 | 3,48 | 0,37 | 0,9729 | 0,144 (0,1%) | 1,221 (29,4%) | 2708 | 324 | 0,0 | 4,6 |
+| lettere | 32 | 0,65 | 3,16 | 2,84 | 0,11 | 0,9823 | 0,141 (0,3%) | 0,721 (19,1%) | 687 | 84 | 0,0 | 0,1 |
+| loghi | 32 | 1,03 | 4,23 | 3,34 | 0,36 | 0,9681 | 0,159 (0,7%) | 0,996 (27,3%) | 1925 | 223 | 0,0 | 3,3 |
+| primitive | 48 | 0,39 | 1,38 | 3,23 | 0,16 | 0,9868 | 0,157 (0,1%) | 1,024 (26,3%) | 593 | 76 | 0,0 | 0,3 |
+| sfumature | 32 | 0,80 | 3,07 | 3,53 | 0,48 | 0,9503 | 0,206 (0,4%) | 12,541 (77,9%) | 1380 | 122 | 0,0 | 0,6 |
+| trasparenza | 32 | 0,66 | 2,61 | 3,00 | 0,28 | 0,9732 | 0,189 (0,4%) | 1,049 (26,3%) | 1168 | 142 | 0,0 | 1,2 |
+| tratti | 32 | 0,55 | 2,80 | 2,43 | 0,06 | 0,9782 | 0,137 (0,8%) | 0,534 (16,1%) | 1558 | 151 | 0,0 | 0,5 |
 
 Casi peggiori per ΔE medio:
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| bersaglio@48-jpeg50 | 1 | 6,80 | 18,93 | 8,01 | 3,89 | 0,9306 | 0,215 (0,0%) | 1,187 (50,2%) | 2135 | 220 | 0,0 | 36,6 |
-| scudo@48-jpeg50 | 1 | 5,71 | 19,66 | 8,63 | 2,59 | 0,9195 | 0,215 (0,4%) | 1,418 (50,7%) | 1600 | 212 | 0,0 | 1,7 |
-| torta@48-jpeg50 | 1 | 4,90 | 15,47 | 9,04 | 2,88 | 0,8551 | 0,235 (0,0%) | 2,532 (75,0%) | 1739 | 221 | 0,0 | 33,5 |
-| montagna@48-jpeg50 | 1 | 3,78 | 14,02 | 6,58 | 1,64 | 0,8696 | 0,269 (0,3%) | 1,691 (58,8%) | 1318 | 158 | 0,0 | 25,9 |
-| scudo@48-jpeg85 | 1 | 3,76 | 17,75 | 6,35 | 1,00 | 0,9301 | 0,205 (0,0%) | 1,326 (47,7%) | 1445 | 181 | 0,0 | 24,4 |
+| bersaglio@48-jpeg50 | 1 | 6,74 | 20,81 | 8,08 | 3,52 | 0,9221 | 0,231 (0,0%) | 1,071 (45,0%) | 1850 | 194 | 0,0 | 35,1 |
+| scudo@48-jpeg50 | 1 | 5,89 | 20,60 | 9,18 | 2,38 | 0,9046 | 0,200 (0,3%) | 1,534 (54,7%) | 1720 | 200 | 0,0 | 26,2 |
+| torta@48-jpeg50 | 1 | 4,44 | 14,82 | 8,84 | 2,28 | 0,8524 | 0,237 (0,5%) | 2,396 (72,8%) | 1566 | 200 | 0,0 | 30,1 |
+| montagna@48-jpeg50 | 1 | 4,08 | 13,61 | 6,99 | 1,85 | 0,8008 | 0,347 (3,7%) | 1,645 (57,6%) | 1044 | 111 | 0,0 | 28,7 |
+| scudo@48-jpeg85 | 1 | 3,94 | 18,35 | 6,39 | 1,32 | 0,9166 | 0,186 (0,0%) | 1,279 (44,2%) | 1320 | 157 | 0,0 | 25,1 |
+
+### vector-magic
+
+Per variante di ingresso:
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+
+Per dimensione:
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+
+Per categoria:
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
 
 ### vtracer
 
@@ -178,10 +178,10 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| re-bastoni · esterno | 1 | 1,32 | 7,66 | 5,29 | 0,15 | 0,9623 | – | – | 10289 | 824 | 0,0 | 9147,1 |
-| re-denari · esterno | 1 | 1,55 | 8,33 | 5,06 | 0,25 | 0,9610 | – | – | 8172 | 698 | 0,0 | 11043,3 |
-| re-bastoni · svi | 1 | 1,17 | 5,40 | 4,55 | 0,17 | 0,9694 | – | – | 137177 | 11700 | 0,0 | 0,0 |
-| re-denari · svi | 1 | 1,31 | 5,57 | 4,08 | 0,28 | 0,9700 | – | – | 138856 | 11607 | 0,0 | 0,0 |
+| re-bastoni · svi | 1 | 1,17 | 5,61 | 4,56 | 0,17 | 0,9687 | – | – | 123519 | 10556 | 0,0 | 0,0 |
+| re-denari · svi | 1 | 1,53 | 7,37 | 4,91 | 0,28 | 0,9623 | – | – | 120365 | 10136 | 0,0 | 0,0 |
+| re-bastoni · vector-magic | 1 | 1,32 | 7,66 | 5,29 | 0,15 | 0,9623 | – | – | 10289 | 824 | 0,0 | 9147,1 |
+| re-denari · vector-magic | 1 | 1,55 | 8,33 | 5,06 | 0,25 | 0,9610 | – | – | 8172 | 698 | 0,0 | 11043,3 |
 | re-bastoni · vtracer | 1 | 1,74 | 7,61 | 6,52 | 0,33 | 0,9397 | – | – | 34191 | 2952 | 0,0 | 0,0 |
 | re-denari · vtracer | 1 | 1,97 | 8,92 | 6,09 | 0,44 | 0,9405 | – | – | 29345 | 2409 | 0,0 | 0,0 |
 | re-bastoni · vtracer-cutout | 1 | 1,52 | 7,86 | 5,56 | 0,33 | 0,9468 | – | – | 32293 | 2804 | 0,0 | 10307,2 |
@@ -193,30 +193,30 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
-| svi | 48 px | 0,7 | 2,6 | 0,4 |
-| svi | 128 px | 2,4 | 12,1 | 1,6 |
-| svi | 256 px | 7,3 | 30,5 | 3,2 |
-| svi | 512 px | 25,5 | 69,9 | 7,4 |
-| svi | reali | 318,3 | 330,8 | 36,7 |
+| svi | 48 px | 0,8 | 4,5 | 0,4 |
+| svi | 128 px | 3,1 | 20,4 | 1,6 |
+| svi | 256 px | 8,5 | 44,1 | 3,2 |
+| svi | 512 px | 26,1 | 103,5 | 9,5 |
+| svi | reali | 512,0 | 536,7 | 45,8 |
 | vtracer | 48 px | 0,5 | 2,6 | 0,4 |
-| vtracer | 128 px | 1,9 | 11,9 | 3,2 |
-| vtracer | 256 px | 6,0 | 23,8 | 6,9 |
-| vtracer | 512 px | 19,9 | 71,3 | 10,1 |
-| vtracer | reali | 658,4 | 782,7 | 61,4 |
+| vtracer | 128 px | 1,9 | 11,6 | 3,2 |
+| vtracer | 256 px | 5,8 | 23,2 | 6,9 |
+| vtracer | 512 px | 19,3 | 67,0 | 10,1 |
+| vtracer | reali | 644,8 | 767,5 | 61,4 |
 | vtracer-cutout | 48 px | 0,5 | 2,1 | 0,4 |
-| vtracer-cutout | 128 px | 1,9 | 10,2 | 3,2 |
-| vtracer-cutout | 256 px | 5,9 | 21,4 | 6,9 |
-| vtracer-cutout | 512 px | 19,9 | 62,7 | 10,1 |
-| vtracer-cutout | reali | 578,1 | 701,3 | 61,4 |
+| vtracer-cutout | 128 px | 1,9 | 9,9 | 3,2 |
+| vtracer-cutout | 256 px | 5,8 | 21,0 | 6,9 |
+| vtracer-cutout | 512 px | 19,3 | 58,4 | 10,1 |
+| vtracer-cutout | reali | 553,8 | 692,3 | 61,4 |
 
-## Confronto con esterno
+## Confronto con vector-magic
 
-Solo i casi disponibili per esterno.
+Solo i casi disponibili per vector-magic.
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| esterno | 2 | 1,44 | 8,00 | 5,17 | 0,20 | 0,9616 | – | – | 9230 | 761 | 0,0 | 10095,2 |
-| svi | 2 | 1,24 | 5,48 | 4,31 | 0,23 | 0,9697 | – | – | 138016 | 11654 | 0,0 | 0,0 |
+| svi | 2 | 1,35 | 6,49 | 4,73 | 0,22 | 0,9655 | – | – | 121942 | 10346 | 0,0 | 0,0 |
+| vector-magic | 2 | 1,44 | 8,00 | 5,17 | 0,20 | 0,9616 | – | – | 9230 | 761 | 0,0 | 10095,2 |
 | vtracer | 2 | 1,85 | 8,27 | 6,31 | 0,39 | 0,9401 | – | – | 31768 | 2680 | 0,0 | 0,0 |
 | vtracer-cutout | 2 | 1,62 | 8,06 | 5,36 | 0,39 | 0,9487 | – | – | 30790 | 2552 | 0,0 | 9604,1 |
 

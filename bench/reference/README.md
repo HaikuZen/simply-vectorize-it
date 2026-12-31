@@ -13,4 +13,4 @@ bench/reference/vector-magic/re-denari.svg
 
 Il benchmark li misura con le stesse metriche e confronta tutti i motori sui soli casi presenti. Basta un sottoinsieme.
 
-La cartella `esterno/` contiene gli SVG forniti dal proprietario del repository per le immagini reali. Il programma che li ha prodotti e le sue impostazioni non sono ancora annotati: non vanno presentati come risultati di Vector Magic.
+La cartella `vector-magic/` contiene gli SVG prodotti dal proprietario del repository con Vector Magic per le immagini reali. Le impostazioni usate non sono annotate.

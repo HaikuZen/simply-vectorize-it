@@ -1,6 +1,5 @@
 //! Stima della palette e assegnazione di ogni pixel a un colore.
 
-use crate::RgbaImage;
 use crate::color::{Perceptual, distance_sq, perceptual};
 
 /// Due colori più vicini di così, in OKLab, sono considerati lo stesso.
@@ -23,11 +22,8 @@ struct Entry {
     color: Perceptual,
 }
 
-pub fn build(image: &RgbaImage, colors: Option<u16>) -> Indexed {
-    let mut keys: Vec<u32> = image
-        .pixels()
-        .as_chunks::<4>()
-        .0
+pub fn build(pixels: &[[u8; 4]], colors: Option<u16>) -> Indexed {
+    let mut keys: Vec<u32> = pixels
         .iter()
         // Il colore di un pixel invisibile non conta.
         .map(|p| if p[3] == 0 { 0 } else { u32::from_be_bytes(*p) })
@@ -184,17 +180,10 @@ fn representative<'a>(leader: &Entry, members: impl Iterator<Item = &'a Entry>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Limits;
-
-    fn image(colors: &[[u8; 4]]) -> RgbaImage {
-        let data = colors.iter().flatten().copied().collect();
-        RgbaImage::new(colors.len() as u32, 1, data, &Limits::default()).unwrap()
-    }
-
     #[test]
     fn flat_colors_are_exact() {
         let (a, b, c) = ([233, 237, 242, 255], [211, 219, 230, 255], [9, 9, 9, 0]);
-        let out = build(&image(&[a, a, b, a, b, c, [80, 0, 0, 0]]), None);
+        let out = build(&[a, a, b, a, b, c, [80, 0, 0, 0]], None);
         let colors: Vec<_> = out
             .pixels
             .iter()
@@ -206,8 +195,8 @@ mod tests {
     #[test]
     fn color_count_can_be_fixed() {
         let ramp: Vec<_> = (0..=255).map(|v| [v, v, v, 255]).collect();
-        assert!(build(&image(&ramp), None).palette.len() > 10);
-        assert_eq!(build(&image(&ramp), Some(4)).palette.len(), 4);
+        assert!(build(&ramp, None).palette.len() > 10);
+        assert_eq!(build(&ramp, Some(4)).palette.len(), 4);
     }
 
     #[test]
@@ -218,9 +207,6 @@ mod tests {
                 [r, g, b, 255]
             })
             .collect();
-        let limits = Limits::default();
-        let data = noise.iter().flatten().copied().collect();
-        let image = RgbaImage::new(500, 400, data, &limits).unwrap();
-        assert!(build(&image, None).palette.len() <= MAX_COLORS);
+        assert!(build(&noise, None).palette.len() <= MAX_COLORS);
     }
 }

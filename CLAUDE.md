@@ -22,7 +22,7 @@ I primi cinque, più il benchmark ridotto, sono gli stessi controlli della CI.
 ## Struttura
 
 - `svi-core`: algoritmi puri. Nessun I/O, nessuna dipendenza dal browser, deve compilare in WASM.
-  Passaggi: `palette` → `regions` → `topology` → `fit` → `svg`. Ogni confine è una sola catena, adattata e arrotondata una volta e usata nei due versi: non adattare mai i due lati separatamente.
+  Passaggi: `mixture` (pixel di anti-aliasing) → `palette` → `regions` → `topology` → `edge` (posizione sub-pixel) → `fit` → `svg`. Ogni confine è una sola catena, adattata e arrotondata una volta e usata nei due versi: non adattare mai i due lati separatamente.
 - `svi-cli`: decodifica delle immagini ed elenco dei motori (`Engine`), usato anche da `svi-bench`.
 - `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
 - `svi-wasm`: solo binding su `svi-core`.

@@ -2,11 +2,14 @@
 //!
 //! Il crate non fa I/O e non dipende dal browser. I passaggi sono palette,
 //! regioni connesse, mappa planare dei confini, adattamento delle curve e
-//! scrittura dell'SVG. Le immagini attese sono piatte e senza anti-aliasing:
-//! altre immagini danno un risultato valido, ma con regioni in eccesso.
+//! scrittura dell'SVG. I pixel di anti-aliasing non generano colori: danno la
+//! posizione dei confini con precisione inferiore al pixel. Le sfumature e gli
+//! artefatti JPEG producono ancora regioni in eccesso.
 
 mod color;
+mod edge;
 mod fit;
+mod mixture;
 mod palette;
 mod regions;
 mod svg;
@@ -69,13 +72,22 @@ impl Options {
 pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<String, Error> {
     options.check()?;
     let (width, height) = (image.width as usize, image.height as usize);
-    let mut indexed = palette::build(image, options.colors);
+    let mut indexed = palette::build(&mixture::resolve(image), options.colors);
     let regions = regions::segment(&mut indexed, width, height, options.min_area);
     if regions.areas.len() - 1 > MAX_REGIONS {
         return Err(Error::TooComplex);
     }
     let topology = topology::build(&regions);
-    let curves = fit::fit_all(&topology, image.width, image.height, options.tolerance);
+    let curves = {
+        let edges = edge::Edges::new(image.pixels(), &indexed.palette, &regions);
+        fit::fit_all(
+            &topology,
+            &edges,
+            image.width,
+            image.height,
+            options.tolerance,
+        )
+    };
     Ok(svg::write(
         &regions,
         &indexed.palette,
@@ -360,6 +372,33 @@ mod tests {
                 vectorize(&dot, &options),
                 Err(Error::InvalidOption(_))
             ));
+        }
+    }
+
+    #[test]
+    fn antialiasing_gives_subpixel_positions() {
+        // Un rettangolo con i lati a frazioni di pixel, su due colori.
+        let (x0, x1, y0, y1) = (10.3f64, 31.8, 8.6, 25.4);
+        let cover = |p: u32, a: f64, b: f64| {
+            (b.min(f64::from(p) + 1.0) - a.max(f64::from(p))).clamp(0.0, 1.0)
+        };
+        let smooth = image(40, 36, |x, y| {
+            let t = cover(x, x0, x1) * cover(y, y0, y1);
+            let v = (255.0 * (1.0 - t)).round() as u8;
+            [255, v, v, 255]
+        });
+        let svg = vectorize(&smooth, &Options::default()).unwrap();
+        assert_eq!(svg.matches("<path").count(), 2, "{svg}");
+        let path = svg.lines().find(|l| l.contains("#ff0000")).unwrap();
+        let data = path.split(" d=\"").nth(1).unwrap();
+        let numbers: Vec<f64> = data
+            .split(|c: char| !c.is_ascii_digit() && c != '.')
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        assert_eq!(numbers.len(), 10, "{path}");
+        for p in numbers.chunks(2) {
+            assert!((p[0] - x0).abs().min((p[0] - x1).abs()) < 0.05, "{path}");
+            assert!((p[1] - y0).abs().min((p[1] - y1).abs()) < 0.05, "{path}");
         }
     }
 }
