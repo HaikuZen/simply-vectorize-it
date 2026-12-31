@@ -1,0 +1,77 @@
+# Simply Vectorize It!
+
+Applicazione web in Rust e WebAssembly che converte immagini raster (PNG, JPEG, BMP, GIF) in SVG. L'elaborazione avviene interamente nel browser: nessuna immagine viene inviata a un server.
+
+## Obiettivo di qualità
+
+Il riferimento è Vector Magic Desktop. La parità è un obiettivo da misurare, non un presupposto: si considera raggiunta, per una categoria di immagini, solo quando i criteri della sezione "Misura della qualità" sono soddisfatti.
+
+Ordine di priorità delle categorie:
+
+1. Loghi, icone e grafica piatta con anti-aliasing
+2. Gli stessi soggetti a bassa risoluzione o con artefatti JPEG
+3. Illustrazioni con molti colori e sfumature
+4. Fotografie (nessun obiettivo di parità nella prima versione)
+
+## Architettura
+
+Repository: `simply-vectorize-it`. Workspace Cargo, con crate dal prefisso `svi-`:
+
+| Componente | Responsabilità |
+| --- | --- |
+| `crates/svi-core` | Algoritmi puri: da pixel RGBA a SVG. Nessun I/O, nessuna dipendenza dal browser |
+| `crates/svi-cli` | Conversione da riga di comando, usata anche per test e benchmark |
+| `crates/svi-wasm` | Binding `wasm-bindgen` su `svi-core` |
+| `crates/svi-bench` | Confronto della qualità tra motori e versioni |
+| `web` | Interfaccia TypeScript; il WASM gira in un Web Worker |
+
+## Pipeline
+
+1. **Pre-elaborazione**: gestione dell'alfa, conversione in uno spazio colore percettivo (OKLab), riduzione degli artefatti JPEG che preservi i bordi.
+2. **Palette**: stima automatica del numero di colori, con possibilità di fissarlo. I pixel di anti-aliasing non devono generare colori propri.
+3. **Segmentazione**: regioni connesse, fusione delle regioni spurie, classificazione dei pixel di bordo come miscela di due regioni.
+4. **Contorni sub-pixel**: la posizione del bordo si ricava dalla copertura dei pixel misti, non dalla griglia dei pixel.
+5. **Topologia condivisa**: ogni confine tra due regioni è una sola curva, usata da entrambe. Evita fessure e sovrapposizioni.
+6. **Angoli e curve**: rilevamento degli angoli, poi fitting ai minimi quadrati con Bézier cubiche e numero minimo di nodi entro una tolleranza.
+7. **Primitive**: riconoscimento di rette, cerchi, ellissi e rettangoli quando l'errore lo consente.
+8. **Output SVG**: tracciati compatti, precisione configurabile, raggruppamento per colore opzionale.
+
+I passaggi da 3 a 6 determinano gran parte della qualità percepita e hanno la precedenza sull'interfaccia.
+
+## Misura della qualità
+
+Corpus con due insiemi:
+
+- **Sintetico**: SVG con licenza libera, rasterizzati a più risoluzioni, con e senza anti-aliasing e compressione JPEG. L'SVG originale è la verità di riferimento.
+- **Reale**: immagini di cui si possiedono i diritti, con l'eventuale output di Vector Magic aggiunto manualmente in `bench/reference/`.
+
+Metriche, calcolate rasterizzando il risultato:
+
+- differenza colore media e al 95° percentile (ΔE)
+- SSIM
+- distanza tra contorni ottenuti e originali, in pixel (solo insieme sintetico)
+- numero di nodi e di tracciati
+- fessure tra regioni adiacenti
+- tempo e memoria
+
+Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento, con un numero di nodi non superiore al 110%, su almeno l'80% delle immagini. Le soglie sono iniziali e vanno riviste dopo le prime misure. A queste si aggiunge un confronto visivo alla cieca.
+
+## Tappe
+
+- [ ] **M0** Workspace, CI, corpus, benchmark e linea di base con VTracer
+- [ ] **M1** Pipeline completa su immagini piatte senza anti-aliasing
+- [ ] **M2** Anti-aliasing e contorni sub-pixel
+- [ ] **M3** Topologia condivisa, angoli, fitting ottimale e primitive
+- [ ] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
+- [ ] **M5** Robustezza JPEG e bassa risoluzione
+- [ ] **M6** Editor della segmentazione: unione regioni e modifica della palette
+
+Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
+
+## Vincoli
+
+- Il core deve compilare per `wasm32-unknown-unknown` e per target nativi.
+- Risultati deterministici a parità di input e parametri.
+- Limiti espliciti su dimensioni e memoria; un file malformato produce un errore, non un panic.
+- L'SVG generato non contiene script né riferimenti esterni.
+- Licenza di ogni dipendenza verificata prima dell'adozione. Potrace è GPL: non copiarne né tradurne il codice senza una scelta esplicita sulla licenza del progetto.
