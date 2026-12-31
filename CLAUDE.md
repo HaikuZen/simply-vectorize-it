@@ -11,21 +11,27 @@ cargo test --workspace
 cargo build --release --target wasm32-unknown-unknown -p svi-core -p svi-wasm
 cargo deny check                                   # licenze e vulnerabilità
 
+cd web && npm ci && npm run build                  # serve wasm-bindgen-cli, versione in Cargo.lock
+npm run check && npm test && npm run e2e           # tipi, unità, Chromium (dopo build)
+npm run dev                                        # http://127.0.0.1:8000/
+
 cargo run --release -p svi-cli -- convert in.png out.svg
 cargo run --release -p svi-bench -- run --quick    # pochi secondi
 cargo run --release -p svi-bench -- run            # completo, circa un minuto
 cargo run --release -p svi-bench -- compare bench/baseline/results.json bench/out/results.json
 ```
 
-I primi cinque, più il benchmark ridotto, sono gli stessi controlli della CI.
+I controlli Rust e web, più il benchmark ridotto, sono gli stessi controlli della CI.
 
 ## Struttura
 
 - `svi-core`: algoritmi puri. Nessun I/O, nessuna dipendenza dal browser, deve compilare in WASM.
   Passaggi: `mixture` (pixel di anti-aliasing) → `palette` → `regions` → `topology` → `edge` (posizione sub-pixel) → `fit` → `svg`. In `fit`, `primitive` prova prima cerchio, ellisse e rettangolo arrotondato sui contorni chiusi; altrimenti `best_breaks` sceglie insieme spigoli e curve con la programmazione dinamica. Con artefatti JPEG (`denoise::estimate` > 0) `denoise` sostituisce `mixture` e `merge` fonde le regioni spurie; le immagini pulite non passano mai di lì, quindi `netto` e `aa` non devono cambiare. Ogni confine è una sola catena, adattata e arrotondata una volta e usata nei due versi: non adattare mai i due lati separatamente.
-- `svi-cli`: decodifica delle immagini ed elenco dei motori (`Engine`), usato anche da `svi-bench`.
+- `svi-decode`: decodifica dei file, usata da riga di comando, benchmark e browser. Non usare la decodifica del browser: darebbe pixel diversi.
+- `svi-cli`: elenco dei motori (`Engine`), usato anche da `svi-bench`.
 - `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
-- `svi-wasm`: solo binding su `svi-core`.
+- `svi-wasm`: solo binding su `svi-decode` e `svi-core`.
+- `web`: TypeScript senza framework. `main` (pagina) → `converter` (ciclo di vita del worker) → `worker` (WASM); `view` e `stats` sono funzioni pure. Per interrompere una conversione si sostituisce il worker. I valori predefiniti dei parametri arrivano da `svi-core`. La CSP in `index.html` vieta connessioni verso altri siti: non allentarla. Nessuna dipendenza npm finisce nel sito.
 
 ## Convenzioni
 

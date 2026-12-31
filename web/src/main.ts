@@ -1,0 +1,374 @@
+import { Cancelled, Converter } from "./converter.ts";
+import type { Opened, Settings } from "./protocol.ts";
+import { fileSize, stats, svgName } from "./stats.ts";
+import { center, fit, pan, type Size, type View, zoom } from "./view.ts";
+
+declare const VERSION: string;
+
+/** Oltre, il file non può essere un'immagine entro i limiti del convertitore. */
+const MAX_FILE = 100e6;
+/** Attesa dopo l'ultima modifica di un parametro. */
+const SETTLE = 200;
+
+function element<T extends HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`manca #${id}`);
+  return found as T;
+}
+
+const form = element<HTMLFormElement>("settings");
+const input = element<HTMLInputElement>("file");
+const download = element<HTMLAnchorElement>("download");
+const status = element("status");
+const source = element("source");
+const result = element("result");
+const panes = [source, result];
+
+const address = (name: string) => new URL(`${name}?v=${VERSION}`, document.baseURI).href;
+const converter = new Converter(address("svi.wasm"), address("worker.js"));
+
+// Stato ----------------------------------------------------------------------
+
+let image: Size | undefined;
+let view: View = { scale: 1, x: 0, y: 0 };
+/** L'inquadratura segue le dimensioni della finestra finché non la si cambia. */
+let fitted = true;
+let defaults: Settings | undefined;
+let fileName = "";
+let svgUrl = "";
+let timer = 0;
+/** Cresce a ogni apertura: le risposte di quelle precedenti si ignorano. */
+let session = 0;
+let busy = 0;
+/** Il risultato mostrato non corrisponde ancora ai parametri attuali. */
+let outdated = false;
+
+const number = (value: number, digits = 0) =>
+  value.toLocaleString("it", { maximumFractionDigits: digits });
+
+function say(message: string, error = false): void {
+  status.textContent = message;
+  status.classList.toggle("error", error);
+}
+
+/** Mostra l'attività in corso, e non per le operazioni immediate. */
+async function working<T>(message: string, task: Promise<T>): Promise<T> {
+  busy++;
+  const shown = setTimeout(() => {
+    say(message);
+    element("progress").hidden = false;
+    element("cancel").hidden = false;
+    for (const child of result.children) child.classList.add("stale");
+  }, 150);
+  try {
+    return await task;
+  } finally {
+    clearTimeout(shown);
+    if (--busy === 0) {
+      element("progress").hidden = true;
+      element("cancel").hidden = true;
+      for (const child of result.children) child.classList.remove("stale");
+    }
+  }
+}
+
+// Apertura -------------------------------------------------------------------
+
+async function open(file: File): Promise<void> {
+  const current = ++session;
+  clearTimeout(timer);
+  try {
+    if (file.size > MAX_FILE) throw new Error(`file troppo grande: ${fileSize(file.size)}`);
+    const opened = await working(
+      "Lettura dell’immagine…",
+      file.arrayBuffer().then((bytes) => {
+        if (current !== session) throw new Cancelled();
+        return converter.open(bytes);
+      }),
+    );
+    if (current !== session) return;
+    show(opened, file.name);
+    await convert();
+  } catch (error) {
+    if (current !== session) return;
+    report(error, "Immagine non aperta");
+    // L'immagine precedente resta aperta: si completa la conversione sospesa.
+    if (outdated) await convert(true);
+  }
+}
+
+function show(opened: Opened, name: string): void {
+  const { width, height } = opened;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const pixels = new Uint8ClampedArray(opened.rgba.buffer);
+  canvas.getContext("2d")?.putImageData(new ImageData(pixels, width, height), 0, 0);
+  source.replaceChildren(canvas);
+  forgetResult();
+  image = { width, height };
+  fileName = name;
+  if (!defaults) {
+    defaults = opened.defaults;
+    fill(defaults);
+  }
+  element("source-info").textContent = `${number(width)} × ${number(height)}`;
+  element("empty").hidden = true;
+  element("workspace").hidden = false;
+  fitted = true;
+  place();
+}
+
+function forgetResult(): void {
+  result.replaceChildren();
+  element("result-info").textContent = "";
+  download.removeAttribute("href");
+  download.setAttribute("aria-disabled", "true");
+  if (svgUrl) URL.revokeObjectURL(svgUrl);
+  svgUrl = "";
+}
+
+function report(error: unknown, what: string): void {
+  if (error instanceof Cancelled) return;
+  console.error(error);
+  say(`${what}: ${error instanceof Error ? error.message : String(error)}`, true);
+}
+
+// Conversione ----------------------------------------------------------------
+
+/** Con `quiet` conserva il messaggio già mostrato. */
+async function convert(quiet = false): Promise<void> {
+  if (!image) return;
+  const current = session;
+  outdated = true;
+  try {
+    const { svg, milliseconds } = await working(
+      "Conversione in corso…",
+      converter.convert(read()),
+    );
+    const blob = new Blob([svg], { type: "image/svg+xml" });
+    const url = URL.createObjectURL(blob);
+    const next = new Image();
+    next.alt = "";
+    next.src = url;
+    // Il risultato precedente resta visibile finché il nuovo non è pronto.
+    await next.decode().catch(() => {});
+    if (current !== session) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    outdated = false;
+    const old = svgUrl;
+    svgUrl = url;
+    result.replaceChildren(next);
+    place();
+    if (old) URL.revokeObjectURL(old);
+    download.href = url;
+    download.download = svgName(fileName);
+    download.removeAttribute("aria-disabled");
+    const { shapes, nodes, colors } = stats(svg);
+    element("result-info").textContent = fileSize(blob.size);
+    if (quiet) return;
+    say(
+      `${number(shapes)} forme, ${number(nodes)} nodi, ${number(colors)} colori. ` +
+        `Convertita in ${number(milliseconds / 1000, 2)} s.`,
+    );
+  } catch (error) {
+    if (current !== session || error instanceof Cancelled) return;
+    // Un risultato con altri parametri non deve sembrare quello richiesto.
+    outdated = false;
+    forgetResult();
+    report(error, "Conversione non riuscita");
+  }
+}
+
+element("cancel").addEventListener("click", () => {
+  clearTimeout(timer);
+  converter.cancel();
+  outdated = false;
+  say(svgUrl ? "Interrotta: il risultato è quello precedente." : "Interrotta.");
+});
+
+// Parametri ------------------------------------------------------------------
+
+const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+
+function read(): Settings {
+  return {
+    colors: field("auto").checked ? null : field("colors").valueAsNumber,
+    minArea: field("minArea").valueAsNumber,
+    tolerance: field("tolerance").valueAsNumber,
+    precision: field("precision").valueAsNumber,
+    groupByColor: field("groupByColor").checked,
+    sealSeams: field("sealSeams").checked,
+  };
+}
+
+function fill(settings: Settings): void {
+  field("auto").checked = settings.colors === null;
+  if (settings.colors !== null) field("colors").value = String(settings.colors);
+  field("minArea").value = String(settings.minArea);
+  field("tolerance").value = String(settings.tolerance);
+  field("precision").value = String(settings.precision);
+  field("groupByColor").checked = settings.groupByColor;
+  field("sealSeams").checked = settings.sealSeams;
+  describe();
+}
+
+function describe(): void {
+  field("colors").disabled = field("auto").checked;
+  for (const slider of form.querySelectorAll<HTMLInputElement>("input[type=range]")) {
+    const unit = slider.name === "minArea" || slider.name === "tolerance" ? " px" : "";
+    const text = slider.disabled ? "auto" : number(slider.valueAsNumber, 1) + unit;
+    slider.setAttribute("aria-valuetext", text);
+    const output = slider.parentElement?.querySelector("output");
+    if (output) output.textContent = text;
+  }
+}
+
+form.addEventListener("input", () => {
+  describe();
+  clearTimeout(timer);
+  outdated = true;
+  timer = window.setTimeout(() => void convert(), SETTLE);
+});
+form.addEventListener("reset", (event) => {
+  event.preventDefault();
+  if (!defaults) return;
+  fill(defaults);
+  clearTimeout(timer);
+  void convert();
+});
+form.addEventListener("submit", (event) => event.preventDefault());
+
+// Inquadratura ---------------------------------------------------------------
+
+const paneSize = (): Size => ({ width: source.clientWidth, height: source.clientHeight });
+
+function place(): void {
+  if (!image) return;
+  if (fitted) view = fit(paneSize(), image);
+  for (const child of panes.flatMap((pane) => [...pane.children] as HTMLElement[])) {
+    child.style.width = `${image.width * view.scale}px`;
+    child.style.height = `${image.height * view.scale}px`;
+    child.style.transform = `translate(${view.x}px, ${view.y}px)`;
+    child.classList.toggle("pixelated", view.scale > 1 && child instanceof HTMLCanvasElement);
+  }
+  element("scale").textContent = `${number(view.scale * 100, view.scale < 0.1 ? 1 : 0)}%`;
+}
+
+function change(next: (pane: Size, image: Size) => View): void {
+  if (!image) return;
+  view = next(paneSize(), image);
+  fitted = false;
+  place();
+}
+
+function zoomBy(factor: number, x?: number, y?: number): void {
+  change((pane, image) =>
+    zoom(view, factor, x ?? pane.width / 2, y ?? pane.height / 2, pane, image),
+  );
+}
+
+function refit(): void {
+  fitted = true;
+  place();
+}
+
+element("zoom-in").addEventListener("click", () => zoomBy(1.5));
+element("zoom-out").addEventListener("click", () => zoomBy(1 / 1.5));
+element("zoom-fit").addEventListener("click", refit);
+element("zoom-actual").addEventListener("click", () =>
+  change((pane, image) => center(pane, image, 1)),
+);
+new ResizeObserver(place).observe(source);
+
+for (const pane of panes) {
+  /** Dita o puntatori premuti, con la posizione nel riquadro. */
+  const pointers = new Map<number, { x: number; y: number }>();
+  const position = (event: MouseEvent) => {
+    const box = pane.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  };
+  const middle = () => {
+    const [a, b = a] = [...pointers.values()];
+    if (!a || !b) return { x: 0, y: 0, spread: 0 };
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, spread: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+  pane.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || pointers.size === 2) return;
+    pane.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, position(event));
+  });
+  pane.addEventListener("pointermove", (event) => {
+    if (!pointers.has(event.pointerId)) return;
+    const before = middle();
+    pointers.set(event.pointerId, position(event));
+    const after = middle();
+    change((size, image) => pan(view, after.x - before.x, after.y - before.y, size, image));
+    if (before.spread > 0 && after.spread > 0) {
+      zoomBy(after.spread / before.spread, after.x, after.y);
+    }
+  });
+  for (const end of ["pointerup", "pointercancel"] as const) {
+    pane.addEventListener(end, (event) => pointers.delete(event.pointerId));
+  }
+  pane.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      const { x, y } = position(event);
+      const pixels = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 30);
+      // Il gesto a due dita sul trackpad arriva come rotella con Ctrl.
+      zoomBy(Math.exp(-pixels * (event.ctrlKey ? 0.01 : 0.002)), x, y);
+    },
+    { passive: false },
+  );
+  pane.addEventListener("keydown", (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const step = 40;
+    const moves: Record<string, () => void> = {
+      ArrowLeft: () => change((s, i) => pan(view, step, 0, s, i)),
+      ArrowRight: () => change((s, i) => pan(view, -step, 0, s, i)),
+      ArrowUp: () => change((s, i) => pan(view, 0, step, s, i)),
+      ArrowDown: () => change((s, i) => pan(view, 0, -step, s, i)),
+      "+": () => zoomBy(1.5),
+      "-": () => zoomBy(1 / 1.5),
+      "0": refit,
+    };
+    const move = moves[event.key];
+    if (!move) return;
+    event.preventDefault();
+    move();
+  });
+}
+
+// Ingresso dei file ----------------------------------------------------------
+
+input.addEventListener("change", () => {
+  const file = input.files?.[0];
+  // Così si può riaprire lo stesso file dopo averlo modificato.
+  input.value = "";
+  if (file) void open(file);
+});
+
+const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+window.addEventListener("dragover", (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  document.body.classList.add("dragging");
+});
+window.addEventListener("dragleave", (event) => {
+  if (!event.relatedTarget) document.body.classList.remove("dragging");
+});
+window.addEventListener("drop", (event) => {
+  document.body.classList.remove("dragging");
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  const file = event.dataTransfer?.files[0];
+  if (file) void open(file);
+});
+window.addEventListener("paste", (event) => {
+  const file = event.clipboardData?.files[0];
+  if (file) void open(file);
+});

@@ -16,4 +16,5 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 svi-core.workspace = true
+svi-decode.workspace = true
 wasm-bindgen.workspace = true

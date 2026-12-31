@@ -35,6 +35,36 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked --target wasm32-unknown-unknown -p svi-core -p svi-wasm
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # La versione deve coincidere con quella della libreria in `Cargo.lock`.
+      - run: |
+          version=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          wasm-bindgen --version | grep -qF " $version" || cargo install wasm-bindgen-cli --version "$version" --locked --force
+      # Usato dalla prova che confronta la pagina con la riga di comando.
+      - run: cargo build --release --locked -p svi-cli
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: npm run check
+        working-directory: web
+      - run: npm test
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run e2e
+        working-directory: web
+
   # Versione minima dichiarata in `rust-version`.
   msrv:
     runs-on: ubuntu-latest

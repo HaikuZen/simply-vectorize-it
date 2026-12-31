@@ -20,8 +20,9 @@ Repository: `simply-vectorize-it`. Workspace Cargo, con crate dal prefisso `svi-
 | Componente | Responsabilità |
 | --- | --- |
 | `crates/svi-core` | Algoritmi puri: da pixel RGBA a SVG. Nessun I/O, nessuna dipendenza dal browser |
+| `crates/svi-decode` | Decodifica dei file, uguale nel browser e da riga di comando |
 | `crates/svi-cli` | Conversione da riga di comando, usata anche per test e benchmark |
-| `crates/svi-wasm` | Binding `wasm-bindgen` su `svi-core` |
+| `crates/svi-wasm` | Binding `wasm-bindgen` su `svi-decode` e `svi-core` |
 | `crates/svi-bench` | Confronto della qualità tra motori e versioni |
 | `web` | Interfaccia TypeScript; il WASM gira in un Web Worker |
 
@@ -62,7 +63,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M1** Pipeline completa su immagini piatte senza anti-aliasing, con confini condivisi tra regioni
 - [x] **M2** Anti-aliasing e contorni sub-pixel
 - [x] **M3** Angoli, fitting ottimale e primitive
-- [ ] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
+- [x] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
 - [x] **M5** Robustezza JPEG e bassa risoluzione
 - [ ] **M6** Editor della segmentazione: unione regioni e modifica della palette
 
@@ -77,6 +78,20 @@ Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 - Licenza di ogni dipendenza verificata prima dell'adozione. Potrace è GPL: non copiarne né tradurne il codice senza una scelta esplicita sulla licenza del progetto.
 
 ## Uso
+
+Interfaccia web, su `http://127.0.0.1:8000/`. Servono Node 22.18 o successivo e `wasm-bindgen-cli` della versione indicata in `Cargo.lock`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.132 --locked
+cd web
+npm ci
+npm run dev
+```
+
+`npm run build` produce in `web/dist/` un sito statico, pubblicabile anche in una sottocartella.
+
+Riga di comando e benchmark:
 
 ```sh
 cargo run --release -p svi-cli -- convert logo.png logo.svg

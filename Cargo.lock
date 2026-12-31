@@ -787,6 +787,7 @@ dependencies = [
  "clap",
  "image",
  "svi-core",
+ "svi-decode",
  "vtracer",
 ]
 
@@ -795,10 +796,19 @@ name = "svi-core"
 version = "0.1.0"
 
 [[package]]
+name = "svi-decode"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "svi-core",
+]
+
+[[package]]
 name = "svi-wasm"
 version = "0.1.0"
 dependencies = [
  "svi-core",
+ "svi-decode",
  "wasm-bindgen",
 ]
 
