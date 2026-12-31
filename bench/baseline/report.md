@@ -2,7 +2,7 @@
 
 - Modalità: completa
 - Casi sintetici: 384
-- Motori: svi, vtracer, vtracer-cutout
+- Motori: esterno, svi, vtracer, vtracer-cutout
 - Tempo: mediana di 3 esecuzioni, un motore alla volta
 
 Salvo indicazione contraria i valori sono medie sui casi. Più basso è meglio, tranne SSIM. Le definizioni sono in `bench/README.md`.
@@ -15,7 +15,24 @@ Salvo indicazione contraria i valori sono medie sui casi. Più basso è meglio, 
 | vtracer | 384 | 1,62 | 6,22 | 6,23 | 0,85 | 0,9395 | 0,661 (4,8%) | 0,911 (22,7%) | 279 | 29 | 0,0 | 0,0 |
 | vtracer-cutout | 384 | 1,51 | 5,79 | 5,03 | 0,88 | 0,9375 | 0,537 (2,6%) | 0,773 (21,2%) | 502 | 28 | 0,0 | 176,9 |
 
-Gli SVG originali hanno in media 16 nodi.
+Gli SVG originali hanno in media – nodi.
+
+### esterno
+
+Per variante di ingresso:
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+
+Per dimensione:
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+
+Per categoria:
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
 
 ### svi
 
@@ -161,18 +178,14 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| figura-blu-coppa · svi | 1 | 0,69 | 3,39 | 4,60 | 0,12 | 0,9798 | – | – | 72281 | 6338 | 0,0 | 0,0 |
-| figura-ocra-clava · svi | 1 | 0,89 | 4,28 | 4,33 | 0,13 | 0,9752 | – | – | 94830 | 8335 | 0,0 | 0,0 |
-| figura-rossa-disco · svi | 1 | 0,78 | 3,96 | 4,41 | 0,11 | 0,9771 | – | – | 92313 | 7993 | 0,0 | 0,0 |
-| figura-verde-spada · svi | 1 | 0,74 | 3,70 | 4,60 | 0,16 | 0,9810 | – | – | 75587 | 6599 | 0,0 | 0,0 |
-| figura-blu-coppa · vtracer | 1 | 1,13 | 4,43 | 6,69 | 0,32 | 0,9636 | – | – | 17839 | 1492 | 0,0 | 0,0 |
-| figura-ocra-clava · vtracer | 1 | 1,44 | 6,18 | 6,64 | 0,31 | 0,9448 | – | – | 22393 | 1911 | 0,0 | 0,0 |
-| figura-rossa-disco · vtracer | 1 | 1,23 | 5,54 | 6,41 | 0,29 | 0,9594 | – | – | 20325 | 1758 | 0,0 | 0,0 |
-| figura-verde-spada · vtracer | 1 | 1,26 | 4,93 | 7,33 | 0,35 | 0,9598 | – | – | 16165 | 1349 | 0,0 | 0,0 |
-| figura-blu-coppa · vtracer-cutout | 1 | 0,98 | 4,50 | 5,55 | 0,32 | 0,9682 | – | – | 17851 | 1445 | 0,0 | 5363,6 |
-| figura-ocra-clava · vtracer-cutout | 1 | 1,23 | 6,27 | 5,43 | 0,31 | 0,9568 | – | – | 23195 | 1835 | 0,0 | 7301,2 |
-| figura-rossa-disco · vtracer-cutout | 1 | 1,11 | 5,75 | 5,56 | 0,29 | 0,9595 | – | – | 21432 | 1704 | 0,0 | 6892,4 |
-| figura-verde-spada · vtracer-cutout | 1 | 1,04 | 4,87 | 5,73 | 0,34 | 0,9677 | – | – | 16716 | 1319 | 0,0 | 5007,0 |
+| re-bastoni · esterno | 1 | 1,32 | 7,66 | 5,29 | 0,15 | 0,9623 | – | – | 10289 | 824 | 0,0 | 9147,1 |
+| re-denari · esterno | 1 | 1,55 | 8,33 | 5,06 | 0,25 | 0,9610 | – | – | 8172 | 698 | 0,0 | 11043,3 |
+| re-bastoni · svi | 1 | 1,17 | 5,40 | 4,55 | 0,17 | 0,9694 | – | – | 137177 | 11700 | 0,0 | 0,0 |
+| re-denari · svi | 1 | 1,31 | 5,57 | 4,08 | 0,28 | 0,9700 | – | – | 138856 | 11607 | 0,0 | 0,0 |
+| re-bastoni · vtracer | 1 | 1,74 | 7,61 | 6,52 | 0,33 | 0,9397 | – | – | 34191 | 2952 | 0,0 | 0,0 |
+| re-denari · vtracer | 1 | 1,97 | 8,92 | 6,09 | 0,44 | 0,9405 | – | – | 29345 | 2409 | 0,0 | 0,0 |
+| re-bastoni · vtracer-cutout | 1 | 1,52 | 7,86 | 5,56 | 0,33 | 0,9468 | – | – | 32293 | 2804 | 0,0 | 10307,2 |
+| re-denari · vtracer-cutout | 1 | 1,72 | 8,26 | 5,16 | 0,45 | 0,9506 | – | – | 29286 | 2300 | 0,0 | 8900,9 |
 
 ## Tempo e memoria
 
@@ -181,20 +194,31 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
 | svi | 48 px | 0,7 | 2,6 | 0,4 |
-| svi | 128 px | 2,5 | 12,1 | 1,6 |
-| svi | 256 px | 7,3 | 30,3 | 3,2 |
-| svi | 512 px | 25,2 | 70,0 | 7,4 |
-| svi | reali | 207,3 | 261,2 | 26,0 |
+| svi | 128 px | 2,4 | 12,1 | 1,6 |
+| svi | 256 px | 7,3 | 30,5 | 3,2 |
+| svi | 512 px | 25,5 | 69,9 | 7,4 |
+| svi | reali | 318,3 | 330,8 | 36,7 |
 | vtracer | 48 px | 0,5 | 2,6 | 0,4 |
-| vtracer | 128 px | 1,9 | 11,8 | 3,2 |
-| vtracer | 256 px | 5,9 | 23,2 | 6,9 |
-| vtracer | 512 px | 19,5 | 68,0 | 10,1 |
-| vtracer | reali | 319,4 | 474,7 | 37,8 |
+| vtracer | 128 px | 1,9 | 11,9 | 3,2 |
+| vtracer | 256 px | 6,0 | 23,8 | 6,9 |
+| vtracer | 512 px | 19,9 | 71,3 | 10,1 |
+| vtracer | reali | 658,4 | 782,7 | 61,4 |
 | vtracer-cutout | 48 px | 0,5 | 2,1 | 0,4 |
-| vtracer-cutout | 128 px | 2,0 | 10,0 | 3,2 |
-| vtracer-cutout | 256 px | 5,8 | 21,3 | 6,9 |
-| vtracer-cutout | 512 px | 19,6 | 59,3 | 10,1 |
-| vtracer-cutout | reali | 283,5 | 423,4 | 37,8 |
+| vtracer-cutout | 128 px | 1,9 | 10,2 | 3,2 |
+| vtracer-cutout | 256 px | 5,9 | 21,4 | 6,9 |
+| vtracer-cutout | 512 px | 19,9 | 62,7 | 10,1 |
+| vtracer-cutout | reali | 578,1 | 701,3 | 61,4 |
+
+## Confronto con esterno
+
+Solo i casi disponibili per esterno.
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| esterno | 2 | 1,44 | 8,00 | 5,17 | 0,20 | 0,9616 | – | – | 9230 | 761 | 0,0 | 10095,2 |
+| svi | 2 | 1,24 | 5,48 | 4,31 | 0,23 | 0,9697 | – | – | 138016 | 11654 | 0,0 | 0,0 |
+| vtracer | 2 | 1,85 | 8,27 | 6,31 | 0,39 | 0,9401 | – | – | 31768 | 2680 | 0,0 | 0,0 |
+| vtracer-cutout | 2 | 1,62 | 8,06 | 5,36 | 0,39 | 0,9487 | – | – | 30790 | 2552 | 0,0 | 9604,1 |
 
 ## Precisione della distanza dei contorni
 

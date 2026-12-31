@@ -1,51 +1,27 @@
 {
   "immagini": [
     {
-      "id": "figura-rossa-disco",
-      "file": "figura-rossa-disco.jpg",
-      "descrizione": "Figura in uniforme rossa con disco dorato",
+      "id": "re-denari",
+      "file": "re-denari.jpg",
+      "descrizione": "Re in trono con disco dorato",
       "categoria": "illustrazione",
       "larghezza": 832,
       "altezza": 1248,
       "formato": "JPEG 4:2:0",
-      "sha256": "0f631beaafdde49d8c5950a039779aa534682791cf35bbed7448bd16b9ef8595",
-      "origine": "Generata dal proprietario del repository con il proprio account; contiene credenziali C2PA firmate da Google",
+      "sha256": "d105e766e8ce296b83962dd9b217d59673997dc13bbfae7540d4437dabbf486d",
+      "origine": "Produzione del proprietario del repository",
       "licenza": "MIT OR Apache-2.0"
     },
     {
-      "id": "figura-ocra-clava",
-      "file": "figura-ocra-clava.jpg",
-      "descrizione": "Figura in uniforme ocra con clava",
+      "id": "re-bastoni",
+      "file": "re-bastoni.jpg",
+      "descrizione": "Re con corona e clava",
       "categoria": "illustrazione",
       "larghezza": 832,
       "altezza": 1248,
       "formato": "JPEG 4:2:0",
-      "sha256": "cca52fa4343c80b80007eb4abaaac90430760e8ab80b896ed3fa0407667e1f69",
-      "origine": "Generata dal proprietario del repository con il proprio account; contiene credenziali C2PA firmate da Google",
-      "licenza": "MIT OR Apache-2.0"
-    },
-    {
-      "id": "figura-verde-spada",
-      "file": "figura-verde-spada.jpg",
-      "descrizione": "Figura in uniforme verde con spada",
-      "categoria": "illustrazione",
-      "larghezza": 832,
-      "altezza": 1248,
-      "formato": "JPEG 4:2:0",
-      "sha256": "1120435a047fa8a5dd6ebd740353d375ba76139a137e2ded62c29049851dd6ff",
-      "origine": "Generata dal proprietario del repository con il proprio account; contiene credenziali C2PA firmate da Google",
-      "licenza": "MIT OR Apache-2.0"
-    },
-    {
-      "id": "figura-blu-coppa",
-      "file": "figura-blu-coppa.jpg",
-      "descrizione": "Figura in uniforme blu con coppa",
-      "categoria": "illustrazione",
-      "larghezza": 832,
-      "altezza": 1248,
-      "formato": "JPEG 4:2:0",
-      "sha256": "da386e6f6814551ea8ddb8313a97115f2fa930ee4005c8d674d8fe53a70f130d",
-      "origine": "Generata dal proprietario del repository con il proprio account; contiene credenziali C2PA firmate da Google",
+      "sha256": "252ce6947dcb1f20c761d33431a6c843b65f6fc31b7679a3b33c9fb9d08e5d83",
+      "origine": "Produzione del proprietario del repository",
       "licenza": "MIT OR Apache-2.0"
     }
   ]
