@@ -3,7 +3,7 @@
 use crate::color::{Perceptual, distance_sq, perceptual};
 
 /// Due colori più vicini di così, in OKLab, sono considerati lo stesso.
-const SAME_COLOR: f32 = 0.025;
+pub const SAME_COLOR: f32 = 0.025;
 /// Numero massimo di colori quando non è l'utente a fissarlo.
 const MAX_COLORS: usize = 256;
 /// Oltre questo numero di colori distinti si scartano i bit meno significativi,
@@ -22,7 +22,7 @@ struct Entry {
     color: Perceptual,
 }
 
-pub fn build(pixels: &[[u8; 4]], colors: Option<u16>) -> Indexed {
+pub fn build(pixels: &[[u8; 4]], colors: Option<u16>, same: f32) -> Indexed {
     let mut keys: Vec<u32> = pixels
         .iter()
         // Il colore di un pixel invisibile non conta.
@@ -41,7 +41,7 @@ pub fn build(pixels: &[[u8; 4]], colors: Option<u16>) -> Indexed {
 
     let mut order: Vec<usize> = (0..entries.len()).collect();
     order.sort_by_key(|&i| (std::cmp::Reverse(entries[i].count), entries[i].key));
-    let mut threshold = SAME_COLOR;
+    let mut threshold = same;
     let mut leaders = loop {
         match find_leaders(&entries, &order, threshold) {
             Some(leaders) => break leaders,
@@ -76,6 +76,39 @@ pub fn build(pixels: &[[u8; 4]], colors: Option<u16>) -> Indexed {
         .collect();
     Indexed { palette, pixels }
 }
+
+/// Ricalcola la palette dai pixel originali. In un JPEG le zone lontane dai
+/// bordi conservano il colore di partenza: se uno domina lo si usa così com'è,
+/// altrimenti si prende la media. `solid` esclude i pixel di bordo.
+pub fn repaint(indexed: &mut Indexed, raw: &[[u8; 4]], solid: impl Fn(usize) -> bool) {
+    let mut members: Vec<(u16, u32)> = indexed
+        .pixels
+        .iter()
+        .zip(raw)
+        .enumerate()
+        .filter(|(i, _)| solid(*i))
+        .map(|(_, (&index, &color))| (index, u32::from_be_bytes(color)))
+        .collect();
+    members.sort_unstable();
+    for group in members.chunk_by(|a, b| a.0 == b.0) {
+        let (mut mode, mut sum) = ((0, 0), [0u64; 4]);
+        for run in group.chunk_by(|a, b| a == b) {
+            mode = mode.max((run.len(), run[0].1));
+            for (sum, c) in sum.iter_mut().zip(run[0].1.to_be_bytes()) {
+                *sum += u64::from(c) * run.len() as u64;
+            }
+        }
+        let total = group.len() as u64;
+        indexed.palette[usize::from(group[0].0)] = if mode.0 as u64 * DOMINANT >= total {
+            mode.1.to_be_bytes()
+        } else {
+            sum.map(|s| ((s + total / 2) / total) as u8)
+        };
+    }
+}
+
+/// Un colore domina se copre almeno un pixel su tanti.
+const DOMINANT: u64 = 8;
 
 /// Colori distinti, in ordine di chiave.
 fn histogram(keys: &[u32]) -> Vec<Entry> {
@@ -183,7 +216,7 @@ mod tests {
     #[test]
     fn flat_colors_are_exact() {
         let (a, b, c) = ([233, 237, 242, 255], [211, 219, 230, 255], [9, 9, 9, 0]);
-        let out = build(&[a, a, b, a, b, c, [80, 0, 0, 0]], None);
+        let out = build(&[a, a, b, a, b, c, [80, 0, 0, 0]], None, SAME_COLOR);
         let colors: Vec<_> = out
             .pixels
             .iter()
@@ -195,8 +228,8 @@ mod tests {
     #[test]
     fn color_count_can_be_fixed() {
         let ramp: Vec<_> = (0..=255).map(|v| [v, v, v, 255]).collect();
-        assert!(build(&ramp, None).palette.len() > 10);
-        assert_eq!(build(&ramp, Some(4)).palette.len(), 4);
+        assert!(build(&ramp, None, SAME_COLOR).palette.len() > 10);
+        assert_eq!(build(&ramp, Some(4), SAME_COLOR).palette.len(), 4);
     }
 
     #[test]
@@ -207,6 +240,6 @@ mod tests {
                 [r, g, b, 255]
             })
             .collect();
-        assert!(build(&noise, None).palette.len() <= MAX_COLORS);
+        assert!(build(&noise, None, SAME_COLOR).palette.len() <= MAX_COLORS);
     }
 }

@@ -63,7 +63,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M2** Anti-aliasing e contorni sub-pixel
 - [ ] **M3** Angoli, fitting ottimale e primitive
 - [ ] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
-- [ ] **M5** Robustezza JPEG e bassa risoluzione
+- [x] **M5** Robustezza JPEG e bassa risoluzione
 - [ ] **M6** Editor della segmentazione: unione regioni e modifica della palette
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
@@ -83,7 +83,7 @@ cargo run --release -p svi-cli -- convert logo.png logo.svg
 cargo run --release -p svi-bench -- run
 ```
 
-Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Le sfumature diventano bande di colore, e gli artefatti JPEG producono ancora troppe regioni e troppi nodi: se ne occupa M5. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
+Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Restano due limiti: le sfumature diventano bande di colore, e in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
 
 Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
 

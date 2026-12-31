@@ -17,6 +17,15 @@ pub fn blend([r, g, b, a]: [u8; 4]) -> Blend {
     [c(r), c(g), c(b), alpha]
 }
 
+pub fn unblend(c: &Blend) -> [u8; 4] {
+    let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    let alpha = c[3].clamp(0.0, 1.0);
+    if byte(alpha) == 0 {
+        return [0; 4];
+    }
+    [c[0] / alpha, c[1] / alpha, c[2] / alpha, alpha].map(byte)
+}
+
 /// Differenza massima per canale tra pixel di una stessa zona piatta.
 const FLAT: f32 = 4.5 / 255.0;
 /// Distanza massima di una miscela dal segmento che unisce i due colori.

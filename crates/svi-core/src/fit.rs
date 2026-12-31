@@ -941,9 +941,10 @@ mod tests {
         let side = side as u32;
         {
             let edges = Edges::new(
-                &vec![0; (side * side * 4) as usize],
+                vec![[0.0; 4]; (side * side) as usize],
                 &indexed.palette,
                 &regions,
+                0.0,
             );
             fit_all(&map, &edges, side, side, 0.6)
         }

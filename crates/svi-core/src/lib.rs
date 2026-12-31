@@ -3,12 +3,15 @@
 //! Il crate non fa I/O e non dipende dal browser. I passaggi sono palette,
 //! regioni connesse, mappa planare dei confini, adattamento delle curve e
 //! scrittura dell'SVG. I pixel di anti-aliasing non generano colori: danno la
-//! posizione dei confini con precisione inferiore al pixel. Le sfumature e gli
-//! artefatti JPEG producono ancora regioni in eccesso.
+//! posizione dei confini con precisione inferiore al pixel. Se l'immagine ha
+//! artefatti JPEG li si attenua e si fondono le regioni che ne derivano. Le
+//! sfumature diventano bande di colore.
 
 mod color;
+mod denoise;
 mod edge;
 mod fit;
+mod merge;
 mod mixture;
 mod palette;
 mod regions;
@@ -17,9 +20,19 @@ mod topology;
 
 use std::fmt;
 
+use mixture::{Blend, blend, unblend};
+
 /// Regioni massime dopo la fusione di quelle piccole: oltre, l'SVG sarebbe
 /// inutilizzabile e la memoria necessaria eccessiva.
 const MAX_REGIONS: usize = 500_000;
+
+/// Con gli artefatti JPEG: distanza tra colori da considerare uguali e salto di
+/// colore, per pixel di confine, sotto il quale due regioni si fondono. Sono
+/// multipli del rumore stimato, con un minimo.
+const NOISY_COLOR: f32 = 4.0;
+const MIN_NOISY_COLOR: f32 = 0.035;
+const NOISY_MERGE: f32 = 10.0;
+const MIN_NOISY_MERGE: f32 = 0.03;
 
 /// Parametri della conversione.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,14 +85,40 @@ impl Options {
 pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<String, Error> {
     options.check()?;
     let (width, height) = (image.width as usize, image.height as usize);
-    let mut indexed = palette::build(&mixture::resolve(image), options.colors);
-    let regions = regions::segment(&mut indexed, width, height, options.min_area);
+    let raw = image.pixels.as_chunks::<4>().0;
+    let mut pixels: Vec<Blend> = raw.iter().map(|&p| blend(p)).collect();
+    let noise = denoise::estimate(&pixels, width, height);
+    let mut indexed;
+    let mut regions;
+    if noise > 0.0 {
+        pixels = denoise::smooth(pixels, width, height, noise);
+        let source = denoise::climb(&pixels, width, height, noise);
+        let resolved: Vec<[u8; 4]> = source
+            .iter()
+            .map(|&i| unblend(&pixels[i as usize]))
+            .collect();
+        let same = (noise * NOISY_COLOR).max(MIN_NOISY_COLOR);
+        indexed = palette::build(&resolved, options.colors, same);
+        regions = regions::segment(&mut indexed, width, height, options.min_area);
+        if regions.areas.len() > 4 * MAX_REGIONS {
+            return Err(Error::TooComplex);
+        }
+        let limit = (noise * NOISY_MERGE).max(MIN_NOISY_MERGE).powi(2);
+        merge::merge(&regions, &mut indexed, &resolved, f64::from(limit));
+        regions = regions::segment(&mut indexed, width, height, options.min_area);
+        palette::repaint(&mut indexed, raw, |i| source[i] == i as u32);
+    } else {
+        let resolved = mixture::resolve(image);
+        indexed = palette::build(&resolved, options.colors, palette::SAME_COLOR);
+        regions = regions::segment(&mut indexed, width, height, options.min_area);
+    }
+    indexed.pixels = Vec::new();
     if regions.areas.len() - 1 > MAX_REGIONS {
         return Err(Error::TooComplex);
     }
     let topology = topology::build(&regions);
     let curves = {
-        let edges = edge::Edges::new(image.pixels(), &indexed.palette, &regions);
+        let edges = edge::Edges::new(pixels, &indexed.palette, &regions, noise);
         fit::fit_all(
             &topology,
             &edges,
@@ -400,5 +439,29 @@ mod tests {
             assert!((p[0] - x0).abs().min((p[0] - x1).abs()) < 0.05, "{path}");
             assert!((p[1] - y0).abs().min((p[1] - y1).abs()) < 0.05, "{path}");
         }
+    }
+
+    #[test]
+    fn noise_does_not_create_regions() {
+        // Un disco rosso su bianco, con oscillazioni accanto al bordo.
+        let noisy = image(80, 80, |x, y| {
+            let (dx, dy) = (f64::from(x) - 39.5, f64::from(y) - 39.5);
+            let gap = 25.0 - dx.hypot(dy);
+            let wave = f64::from((x * 7 + y * 13) % 5) - 2.0;
+            let wave = if gap.abs() < 7.0 { wave * 2.5 } else { 0.0 };
+            let level = |inside: f64, outside: f64| {
+                let t = (gap + 0.5).clamp(0.0, 1.0);
+                (inside * t + outside * (1.0 - t) + wave).round() as u8
+            };
+            [
+                level(200.0, 255.0),
+                level(30.0, 255.0),
+                level(40.0, 255.0),
+                255,
+            ]
+        });
+        let svg = vectorize(&noisy, &Options::default()).unwrap();
+        assert_eq!(svg.matches("<path").count(), 2, "{svg}");
+        assert!(svg.contains("#ffffff") && svg.contains("#c81e28"), "{svg}");
     }
 }

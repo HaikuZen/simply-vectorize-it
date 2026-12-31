@@ -15,6 +15,11 @@ use crate::topology::{Chain, Vertex};
 const CRISP_NOISE: f64 = 0.33;
 /// Scarto tipico della posizione ricavata dalla copertura.
 const SMOOTH_NOISE: f64 = 0.08;
+/// Come sopra, in un'immagine con artefatti JPEG.
+const NOISY_FLOOR: f64 = 0.12;
+/// Quanto gli artefatti allargano le soglie `RESIDUAL` e `PURE`.
+const NOISE_RESIDUAL: f32 = 20.0;
+const NOISE_PURE: f32 = 3.0;
 /// Coperture fuori da questo intervallo si considerano piene o nulle.
 const PURE: f32 = 0.03;
 /// Distanza massima di un colore dal segmento tra le due regioni.
@@ -36,6 +41,9 @@ pub struct Trace {
 pub struct Edges<'a> {
     regions: &'a Regions,
     pixels: Vec<Blend>,
+    /// Ampiezza degli artefatti JPEG.
+    noise: f32,
+    residual: f32,
     palette: Vec<Blend>,
     /// Colori che possono trasparire tra due forme: bianco, trasparente e
     /// quelli più estesi.
@@ -63,7 +71,7 @@ struct Crossing {
 }
 
 impl<'a> Edges<'a> {
-    pub fn new(pixels: &[u8], palette: &[[u8; 4]], regions: &'a Regions) -> Self {
+    pub fn new(pixels: Vec<Blend>, palette: &[[u8; 4]], regions: &'a Regions, noise: f32) -> Self {
         let mut areas = vec![0u64; palette.len()];
         for (&color, &area) in regions.colors.iter().zip(&regions.areas).skip(1) {
             areas[usize::from(color)] += u64::from(area);
@@ -78,12 +86,9 @@ impl<'a> Edges<'a> {
         Self {
             under,
             regions,
-            pixels: pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .map(|&p| blend(p))
-                .collect(),
+            pixels,
+            noise,
+            residual: RESIDUAL.max(noise * NOISE_RESIDUAL),
             palette: palette.iter().map(|&c| blend(c)).collect(),
         }
     }
@@ -118,12 +123,23 @@ impl<'a> Edges<'a> {
                     || !(i.saturating_sub(2)..(i + 3).min(n)).any(|j| crossings[j].good)
             })
             .map(|i| crossings[i].point)
-            .collect();
+            .collect::<Vec<Point>>();
+        let points = if self.noise > 0.0 {
+            relax(&points, chain.ends.is_none())
+        } else {
+            points
+        };
         // Con poco contrasto i 256 livelli limitano la precisione.
         let contrast = f64::from(distance(self.color(chain.left), self.color(chain.right)));
+        let error = 0.4 / 255.0 + f64::from(self.noise) * 2.0;
+        let floor = if self.noise > 0.0 {
+            NOISY_FLOOR
+        } else {
+            SMOOTH_NOISE
+        };
         Trace {
             points,
-            noise: (0.4 / (255.0 * contrast)).clamp(SMOOTH_NOISE, CRISP_NOISE),
+            noise: (error / contrast).clamp(floor, CRISP_NOISE),
             smooth: true,
         }
     }
@@ -148,7 +164,9 @@ impl<'a> Edges<'a> {
             .windows(2)
             .flat_map(|p| self.cells(p[0], p[1]))
             .map(|i| &self.pixels[i])
-            .filter(|c| distance(c, a) > RESIDUAL / 2.0 && distance(c, b) > RESIDUAL / 2.0)
+            .filter(|c| {
+                distance(c, a) > self.residual / 2.0 && distance(c, b) > self.residual / 2.0
+            })
             .take(400)
             .collect();
         let score = |gap: &dyn Fn(&Blend) -> f32| {
@@ -156,7 +174,7 @@ impl<'a> Edges<'a> {
         };
         let plain = score(&|c| coverage(c, a, b).1);
         let mut best = (plain * 0.5, Model::Plain);
-        if plain > RESIDUAL / 4.0 {
+        if plain > self.residual / 4.0 {
             for under in &self.under {
                 for left_on_top in [false, true] {
                     let (low, top) = if left_on_top { (b, a) } else { (a, b) };
@@ -202,6 +220,8 @@ impl<'a> Edges<'a> {
             &self.palette[usize::from(color_of(a))],
             &self.palette[usize::from(color_of(b))],
         );
+        let level = self.noise * NOISE_PURE / distance(ca, cb).max(0.01);
+        let pure = level.clamp(PURE, 0.2);
         let share = |i: usize| {
             let c = &self.pixels[i];
             let (t, gap) = match model {
@@ -212,9 +232,9 @@ impl<'a> Edges<'a> {
                 }
                 Model::Leak(under, _) => leaking(c, ca, cb, under),
             };
-            let t = if t < PURE {
+            let t = if t < pure {
                 0.0
-            } else if t > 1.0 - PURE {
+            } else if t > 1.0 - pure {
                 1.0
             } else {
                 t
@@ -222,8 +242,8 @@ impl<'a> Edges<'a> {
             (f64::from(t), gap)
         };
         let ((tp, gp), (tq, gq)) = (share(p), share(q));
-        let pure = |t: f64| t == 0.0 || t == 1.0;
-        out.mixed = !pure(tp) || !pure(tq);
+        let full = |t: f64| t == 0.0 || t == 1.0;
+        out.mixed = !full(tp) || !full(tq);
 
         // Verso l'interno di ciascuna regione, fino a un pixel puro.
         let side = |label: u32, first: isize, step: isize, full: f64| {
@@ -239,7 +259,7 @@ impl<'a> Edges<'a> {
                     return (sum, false, fits);
                 }
                 let (t, gap) = share(i);
-                fits &= gap <= RESIDUAL;
+                fits &= gap <= self.residual;
                 sum += t - full;
                 if t == full {
                     return (sum, true, fits);
@@ -276,7 +296,7 @@ impl<'a> Edges<'a> {
         let shift = shift.filter(|_| fits).unwrap_or_else(|| {
             // Posizione in cui la copertura, interpolata, vale metà.
             let (tp, tq) = (tp.clamp(0.0, 1.0), tq.clamp(0.0, 1.0));
-            if gp.max(gq) <= RESIDUAL && tp > tq + 0.1 {
+            if gp.max(gq) <= self.residual && tp > tq + 0.1 {
                 (tp - 0.5) / (tp - tq) - 0.5
             } else {
                 0.0
@@ -342,6 +362,27 @@ fn is_smooth(crossings: &[Crossing]) -> bool {
         return crossings.iter().any(|c| c.mixed);
     }
     mixed * 5 >= turns * 3
+}
+
+/// Attenua le oscillazioni lasciate dal JPEG. Dopo ogni campione avvicinato ai
+/// suoi vicini, un passo opposto evita che la forma si restringa (Taubin).
+fn relax(points: &[Point], closed: bool) -> Vec<Point> {
+    let n = points.len();
+    if n < 6 {
+        return points.to_vec();
+    }
+    let step = |from: &[Point], amount: f64| -> Vec<Point> {
+        (0..n)
+            .map(|i| {
+                if !closed && (i == 0 || i == n - 1) {
+                    return from[i];
+                }
+                let sides = (from[(i + n - 1) % n] + from[(i + 1) % n]) * 0.5;
+                from[i] * (1.0 - amount) + sides * amount
+            })
+            .collect()
+    };
+    step(&step(points, 0.5), -0.53)
 }
 
 fn middle(a: Vertex, b: Vertex) -> Point {
