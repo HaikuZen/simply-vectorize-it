@@ -1,12 +1,14 @@
 //! Scrittura dell'SVG.
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
 use std::fmt::Write as _;
 
 use crate::Options;
 use crate::fit::{Curve, Point, Segment};
 use crate::regions::Regions;
-use crate::topology::{OUTSIDE, Topology};
+use crate::seam;
+use crate::topology::{OUTSIDE, Step, Topology};
 
 pub fn write(
     regions: &Regions,
@@ -26,9 +28,14 @@ pub fn write(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n"
     );
     let mut seams = if options.seal_seams {
-        layers.seams()
+        layers.seams(&forward)
     } else {
         BTreeMap::new()
+    };
+    let width = if layers.solid() {
+        format!(" stroke-width=\"{}\"", format.number(seam::WIDTH))
+    } else {
+        String::new()
     };
     let same_style =
         |a: &Shape, b: &Shape| a.depth == b.depth && options.group_by_color && a.color == b.color;
@@ -47,15 +54,15 @@ pub fn write(
     for group in shapes.chunk_by(same_style) {
         if depth != Some(group[0].depth) {
             depth = Some(group[0].depth);
-            for ([r, g, b, _], chains) in seams.remove(&group[0].depth).unwrap_or_default() {
+            for ([r, g, b, _], traces) in seams.remove(&group[0].depth).unwrap_or_default() {
                 let _ = write!(
                     out,
-                    "<path fill=\"none\" stroke=\"#{r:02x}{g:02x}{b:02x}\" d=\""
+                    "<path fill=\"none\" stroke=\"#{r:02x}{g:02x}{b:02x}\"{width} d=\""
                 );
-                for chain in chains {
-                    let curve = &forward[chain];
+                for curve in &traces {
+                    let curve = format.round(curve);
                     format.command(&mut out, 'M', &[curve.start]);
-                    format.segments(&mut out, curve);
+                    format.segments(&mut out, &curve);
                 }
                 out.push_str("\"/>\n");
             }
@@ -218,36 +225,131 @@ impl<'a> Layers<'a> {
             .collect()
     }
 
-    /// Catene tra due regioni opache affiancate, per livello e colore. Vanno
-    /// tracciate sotto entrambe: i due bordi sfumati si mescolano così tra loro
-    /// e non con lo sfondo.
-    fn seams(&self) -> BTreeMap<u32, BTreeMap<[u8; 4], Vec<usize>>> {
+    /// Tutte le regioni sono opache: insieme coprono l'intera immagine.
+    fn solid(&self) -> bool {
+        (1..self.regions.colors.len() as u32).all(|r| self.color(r)[3] == 255)
+    }
+
+    /// Tratti lungo i confini tra regioni opache affiancate, per livello e
+    /// colore. Vanno tracciati sotto entrambe: i due bordi sfumati si mescolano
+    /// così tra loro e non con lo sfondo.
+    ///
+    /// Se tutto è opaco le forme coprono comunque i tratti, che possono essere
+    /// più larghi e approssimati; altrimenti seguono esattamente i confini.
+    fn seams(&self, curves: &[Curve]) -> Seams {
+        let depths = self.seam_depths();
+        let loose = self.solid();
+        let owners = if loose {
+            self.few_owners(&depths)
+        } else {
+            let chains = self.topology.chains.iter();
+            chains
+                .map(|c| [c.left, c.right].map(|r| (self.regions.areas[r as usize], r)))
+                .map(|[a, b]| a.max(b).1)
+                .collect()
+        };
+        let mut out = Seams::new();
+        for l in &self.topology.loops {
+            // Livello del tratto che questa regione deve tracciare, se c'è.
+            let own = |step: &Step| {
+                let chain = step.chain as usize;
+                depths[chain].filter(|_| owners[chain] == l.region)
+            };
+            // Si parte da un'interruzione, se c'è, per non spezzare un tratto.
+            let first = l.steps.iter().position(|s| own(s).is_none()).unwrap_or(0);
+            let mut steps = l.steps.clone();
+            steps.rotate_left(first);
+            for run in steps.chunk_by(|a, b| loose && own(a) == own(b)) {
+                let Some(depth) = own(&run[0]) else {
+                    continue;
+                };
+                let curve = |step: &Step| &curves[step.chain as usize];
+                let trace = if loose {
+                    let run: Vec<Curve> = run
+                        .iter()
+                        .map(|s| {
+                            if s.reversed {
+                                curve(s).reversed()
+                            } else {
+                                curve(s).clone()
+                            }
+                        })
+                        .collect();
+                    // Attorno ai gruppi annidati c'è una forma già disegnata.
+                    seam::loosen(&run, depth > 0)
+                } else {
+                    curve(&run[0]).clone()
+                };
+                let traces = out.entry(depth).or_default();
+                traces.entry(self.color(l.region)).or_default().push(trace);
+            }
+        }
+        out
+    }
+
+    /// Livello a cui tracciare la giuntura di ogni catena, se ne ha una.
+    fn seam_depths(&self) -> Vec<Option<u32>> {
         let mut group_of = vec![0; self.topology.chains.len()];
         for l in &self.topology.loops {
             for step in &l.steps {
                 group_of[step.chain as usize] = l.group as usize;
             }
         }
-        let mut out: BTreeMap<u32, BTreeMap<[u8; 4], Vec<usize>>> = BTreeMap::new();
-        for (i, chain) in self.topology.chains.iter().enumerate() {
-            let sides = [chain.left, chain.right];
-            let solid = |r: u32| r != OUTSIDE && self.color(r)[3] == 255;
-            let group = group_of[i];
-            let layered = self.covered(group) && sides.contains(&self.parent[group]);
-            if layered || !sides.into_iter().all(solid) {
+        let chains = self.topology.chains.iter().zip(group_of);
+        chains
+            .map(|(chain, group)| {
+                let sides = [chain.left, chain.right];
+                let solid = |r: u32| r != OUTSIDE && self.color(r)[3] == 255;
+                let layered = self.covered(group) && sides.contains(&self.parent[group]);
+                let [a, b] = sides.map(|r| self.depth[r as usize]);
+                (!layered && sides.into_iter().all(solid)).then_some(a.min(b))
+            })
+            .collect()
+    }
+
+    /// Assegna ogni giuntura a una delle due regioni, cominciando da quella che
+    /// ne ha di più: poche regioni con lunghi tratti continui.
+    fn few_owners(&self, depths: &[Option<u32>]) -> Vec<u32> {
+        let chains = &self.topology.chains;
+        let mut of: Vec<Vec<u32>> = vec![Vec::new(); self.regions.colors.len()];
+        for (i, chain) in chains.iter().enumerate() {
+            if depths[i].is_some() {
+                of[chain.left as usize].push(i as u32);
+                of[chain.right as usize].push(i as u32);
+            }
+        }
+        let mut left: Vec<usize> = of.iter().map(Vec::len).collect();
+        // A parità conta l'estensione, così il colore del tratto è quello che
+        // si nota di meno.
+        let key = |count: usize, r: u32| (count, self.regions.areas[r as usize], Reverse(r));
+        let mut queue: BinaryHeap<_> = (0..of.len() as u32)
+            .map(|r| key(left[r as usize], r))
+            .collect();
+        let mut owners = vec![OUTSIDE; chains.len()];
+        while let Some((count, _, Reverse(region))) = queue.pop() {
+            let now = left[region as usize];
+            if count != now {
+                queue.push(key(now, region));
                 continue;
             }
-            let [a, b] = sides.map(|r| (self.regions.areas[r as usize], r));
-            let depth = sides.map(|r| self.depth[r as usize]);
-            out.entry(depth[0].min(depth[1]))
-                .or_default()
-                .entry(self.color(a.max(b).1))
-                .or_default()
-                .push(i);
+            if now == 0 {
+                break;
+            }
+            for &i in &of[region as usize] {
+                let (i, chain) = (i as usize, &chains[i as usize]);
+                if owners[i] == OUTSIDE {
+                    owners[i] = region;
+                    left[chain.left as usize] -= 1;
+                    left[chain.right as usize] -= 1;
+                }
+            }
         }
-        out
+        owners
     }
 }
+
+/// Tratti sotto le giunture, per livello e colore.
+type Seams = BTreeMap<u32, BTreeMap<[u8; 4], Vec<Curve>>>;
 
 fn style([r, g, b, a]: [u8; 4]) -> String {
     let mut out = format!("fill=\"#{r:02x}{g:02x}{b:02x}\"");

@@ -1139,7 +1139,7 @@ fn bezier([p0, p1, p2, p3]: [Point; 4], t: f64) -> (Point, Point, Point) {
 /// Newton. Restituisce i controlli, lo scarto massimo, quello quadratico totale
 /// e l'indice del campione peggiore. Si ferma prima se lo scarto è molto oltre
 /// `limit`.
-fn fit_cubic(
+pub fn fit_cubic(
     points: &[Point],
     from: Point,
     to: Point,

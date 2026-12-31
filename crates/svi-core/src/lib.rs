@@ -16,6 +16,7 @@ mod mixture;
 mod palette;
 mod primitive;
 mod regions;
+mod seam;
 mod svg;
 mod topology;
 
@@ -32,7 +33,7 @@ const MAX_REGIONS: usize = 500_000;
 /// multipli del rumore stimato, con un minimo.
 const NOISY_COLOR: f32 = 4.0;
 const MIN_NOISY_COLOR: f32 = 0.035;
-const NOISY_MERGE: f32 = 10.0;
+const NOISY_MERGE: f32 = 6.0;
 const MIN_NOISY_MERGE: f32 = 0.03;
 
 /// Parametri della conversione.
@@ -337,6 +338,25 @@ mod tests {
             ..Options::default()
         };
         assert!(!vectorize(&halves, &options).unwrap().contains("stroke="));
+    }
+
+    #[test]
+    fn seams_stay_exact_next_to_transparency() {
+        let halves = |around: [u8; 4]| {
+            let picture = image(120, 120, |x, y| match (x, y) {
+                (30..60, 30..90) => RED,
+                (60..90, 30..90) => [0, 0, 255, 255],
+                _ => around,
+            });
+            vectorize(&picture, &Options::default()).unwrap()
+        };
+        // Su sfondo opaco il tratto è più largo e si ferma prima degli estremi.
+        let solid = halves(WHITE);
+        assert!(solid.contains("stroke-width=\"1.5\" d=\"M60 "), "{solid}");
+        assert!(!solid.contains("d=\"M60 90L60 30\""), "{solid}");
+        let clear = halves([0; 4]);
+        assert!(!clear.contains("stroke-width"), "{clear}");
+        assert!(clear.contains("d=\"M60 30L60 90\"") || clear.contains("d=\"M60 90L60 30\""));
     }
 
     #[test]

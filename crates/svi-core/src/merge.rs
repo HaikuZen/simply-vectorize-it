@@ -1,7 +1,7 @@
 //! Fusione delle regioni che non giustificano il proprio contorno.
 //!
 //! Unire due regioni accorcia i confini ma sposta i colori. Si procede finché
-//! l'errore aggiunto, per unità di confine tolto, resta sotto una soglia: così
+//! l'errore aggiunto, rispetto al confine tolto, resta sotto una soglia: così
 //! spariscono macchie e bande dovute al rumore, mentre restano i tratti
 //! sottili ben contrastati. È il criterio di Mumford e Shah.
 
@@ -125,12 +125,16 @@ pub fn merge(regions: &Regions, indexed: &mut Indexed, colors: &[[u8; 4]], limit
     }
 }
 
-/// Errore quadratico aggiunto dall'unione, per unità di confine tolto.
+/// Ogni regione costa quanto questa lunghezza di confine, anche se è minuscola:
+/// i suoi nodi non scendono sotto un minimo.
+const REGION: f64 = 25.0;
+
+/// Errore quadratico aggiunto dall'unione, per unità di costo tolta.
 fn cost(a: &Node, b: &Node, length: f64) -> f64 {
     let gap: f64 = (0..4)
         .map(|k| (a.sum[k] / a.area - b.sum[k] / b.area).powi(2))
         .sum();
-    gap * a.area * b.area / (a.area + b.area) / length
+    gap * a.area * b.area / (a.area + b.area) / (length + REGION)
 }
 
 fn find(nodes: &mut [Node], mut i: u32) -> u32 {
