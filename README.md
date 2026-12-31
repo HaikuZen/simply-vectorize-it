@@ -65,7 +65,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M3** Angoli, fitting ottimale e primitive
 - [x] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
 - [x] **M5** Robustezza JPEG e bassa risoluzione
-- [ ] **M6** Editor della segmentazione: unione regioni e modifica della palette
+- [x] **M6** Editor della segmentazione: unione regioni e modifica della palette
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 
@@ -88,6 +88,8 @@ cd web
 npm ci
 npm run dev
 ```
+
+Dopo la conversione si può toccare una forma, o un colore nel pannello, per unirla a un'altra, cambiare il colore o renderlo trasparente, con annulla e ripeti. I contorni che restano non si spostano. Numero di colori e area minima ridividono l'immagine, quindi si bloccano finché ci sono modifiche; le modifiche non si salvano tra una visita e l'altra.
 
 `npm run build` produce in `web/dist/` un sito statico, con le note di licenza delle librerie incluse. A ogni aggiornamento di `main` la CI lo pubblica su <https://haikuzen.github.io/simply-vectorize-it/>, se tutti i controlli passano.
 

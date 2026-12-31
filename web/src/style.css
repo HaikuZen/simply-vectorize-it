@@ -241,15 +241,147 @@ figcaption span {
   opacity: 0.55;
 }
 
-.settings {
+.veil {
+  image-rendering: pixelated;
+}
+
+/* Le destinazioni devono restare riconoscibili. */
+.merging .veil {
+  opacity: 0.4;
+}
+
+.merging .pane,
+.merging .swatch {
+  cursor: crosshair;
+}
+
+/* Da tastiera si seleziona la forma al centro. */
+.pane:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 9px);
+  background:
+    linear-gradient(#fff, #fff) center / 18px 2px no-repeat,
+    linear-gradient(#fff, #fff) center / 2px 18px no-repeat;
+  mix-blend-mode: difference;
+}
+
+.side {
   overflow: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+
+.settings {
   padding: 16px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 18px;
-  background: var(--surface);
-  border-left: 1px solid var(--line);
+}
+
+.editor {
+  padding: 14px 16px 16px;
+  display: grid;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.editor-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.editor-head button {
+  width: 36px;
+  padding: 0;
+}
+
+.editor p {
+  margin: 0;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.selection button {
+  flex: 1 1 auto;
+  padding: 0 10px;
+}
+
+#selected,
+.color-field {
+  flex-basis: 100%;
+}
+
+#selected {
+  font-variant-numeric: tabular-nums;
+}
+
+.color-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.color-field input {
+  width: 64px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 6px;
+  /* Tre righe e mezza: si vede che ce ne sono altre. */
+  max-height: 150px;
+  overflow: auto;
+  padding: 4px;
+  margin: -4px;
+}
+
+.swatch {
+  min-height: 0;
+  height: 36px;
+  padding: 0;
+  background:
+    linear-gradient(var(--swatch), var(--swatch)),
+    repeating-conic-gradient(var(--check-b) 0 25%, var(--check-a) 0 50%) 0 0 / 12px 12px;
+}
+
+.swatch[aria-pressed="true"] {
+  outline: 3px solid var(--accent);
+  outline-offset: 1px;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button[aria-pressed="true"]:not(.swatch) {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .settings input {
@@ -344,7 +476,7 @@ progress {
     height: 52dvh;
   }
 
-  .settings {
+  .side {
     border-left: 0;
     border-top: 1px solid var(--line);
   }

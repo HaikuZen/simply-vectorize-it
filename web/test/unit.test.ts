@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { areas, History, NONE, parse, Sheet } from "../src/edits.ts";
 import { stats, svgName } from "../src/stats.ts";
 import { fit, MAX_SCALE, pan, zoom } from "../src/view.ts";
 
@@ -43,4 +44,69 @@ test("le statistiche contano forme, nodi e colori", () => {
 test("il file scaricato prende il nome dell'originale", () => {
   assert.equal(svgName("logo.v2.png"), "logo.v2.svg");
   assert.equal(svgName(".png"), "immagine.svg");
+});
+
+/** Quattro regioni su una riga: rosso, blu, rosso, trasparente. */
+const parts = {
+  labels: Uint32Array.of(1, 1, 1, 2, 2, 3, 4),
+  colors: Uint16Array.of(0, 0, 1, 0, 2),
+  palette: Uint8Array.of(255, 0, 0, 255, 0, 0, 255, 255, 9, 9, 9, 0),
+};
+const RED = 0xff0000ff;
+const BLUE = 0x0000ffff;
+
+test("i colori in uso sono in ordine di estensione", () => {
+  const swatches = new Sheet(parts, NONE).swatches(areas(parts));
+  assert.deepEqual(swatches, [
+    { color: RED, index: 0, area: 4 },
+    { color: BLUE, index: 1, area: 2 },
+    { color: 0, index: 2, area: 1 },
+  ]);
+});
+
+test("la selezione segue le regioni unite o il colore", () => {
+  const sheet = new Sheet(parts, NONE);
+  const groups = Uint32Array.of(0, 1, 1, 2, 3);
+  assert.deepEqual([...sheet.members({ kind: "region", region: 2 }, groups)], [0, 1, 1, 0, 0]);
+  assert.deepEqual([...sheet.members({ kind: "color", index: 0 }, groups)], [0, 1, 0, 1, 0]);
+});
+
+test("ricolorare una regione e tornare indietro non lascia modifiche", () => {
+  const only = Uint8Array.of(0, 0, 0, 1, 0);
+  const painted = new Sheet(parts, NONE).paint(only, 1);
+  assert.deepEqual([...painted.regions], [[3, 1]]);
+  assert.equal(new Sheet(parts, painted).swatches(areas(parts))[1]!.area, 3);
+  assert.equal(new Sheet(parts, painted).paint(only, 0).regions.size, 0);
+  assert.equal(NONE.regions.size, 0);
+});
+
+test("due colori resi uguali diventano uno, e cambiano insieme", () => {
+  const joined = new Sheet(parts, NONE).recolor(RED, BLUE);
+  const sheet = new Sheet(parts, joined);
+  assert.deepEqual(
+    sheet.swatches(areas(parts)).map((s) => s.color),
+    [BLUE, 0],
+  );
+  const green = parse("#00ff00", BLUE);
+  const again = new Sheet(parts, sheet.recolor(BLUE, green));
+  assert.deepEqual([again.color(0), again.color(1)], [green, green]);
+  // La palette di partenza non cambia.
+  assert.equal(new Sheet(parts, NONE).color(0), RED);
+});
+
+test("un colore scelto conserva l'opacità, e diventa visibile se non lo era", () => {
+  assert.equal(parse("#102030", 0xffffff80), 0x10203080);
+  assert.equal(parse("#102030", 0), 0x102030ff);
+});
+
+test("la cronologia va avanti e indietro, e una modifica cancella il seguito", () => {
+  const history = new History(0);
+  history.undo();
+  history.push(1);
+  history.push(2);
+  history.undo();
+  assert.deepEqual([history.now, history.canUndo, history.canRedo], [1, true, true]);
+  history.push(3);
+  history.redo();
+  assert.deepEqual([history.now, history.canRedo], [3, false]);
 });

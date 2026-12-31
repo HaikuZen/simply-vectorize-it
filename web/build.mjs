@@ -2,7 +2,7 @@
 // locale; con `--skip-wasm` riusa il WASM già compilato in `pkg/`.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, context } from "esbuild";
@@ -41,7 +41,7 @@ writeFileSync(join(dist, "svi.wasm"), wasm);
 
 // Un'impronta negli indirizzi evita di mescolare file di versioni diverse.
 const hash = createHash("sha256").update(wasm);
-for (const name of ["main.ts", "worker.ts", "converter.ts", "view.ts", "stats.ts", "style.css"]) {
+for (const name of readdirSync(join(web, "src")).sort()) {
   hash.update(readFileSync(join(web, "src", name)));
 }
 const version = hash.digest("hex").slice(0, 10);

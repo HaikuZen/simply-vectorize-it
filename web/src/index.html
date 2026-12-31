@@ -48,53 +48,75 @@
           <div class="panes">
             <figure>
               <figcaption>Originale <span id="source-info"></span></figcaption>
-              <div class="pane" id="source" tabindex="0" role="img" aria-label="Immagine originale"></div>
+              <div class="pane" id="source" tabindex="0" role="img" aria-label="Immagine originale. Frecce per spostarla, più e meno per lo zoom, Invio per selezionare la forma al centro"></div>
             </figure>
             <figure>
               <figcaption>SVG <span id="result-info"></span></figcaption>
-              <div class="pane" id="result" tabindex="0" role="img" aria-label="Risultato in SVG"></div>
+              <div class="pane" id="result" tabindex="0" role="img" aria-label="Risultato in SVG. Frecce per spostarlo, più e meno per lo zoom, Invio per selezionare la forma al centro"></div>
             </figure>
           </div>
         </div>
 
-        <form id="settings" class="settings" aria-label="Parametri">
-          <div class="field">
-            <label class="check"><input type="checkbox" name="auto" checked /> Numero di colori automatico</label>
-            <div class="slider">
-              <input type="range" name="colors" min="2" max="64" value="16" disabled aria-label="Numero massimo di colori" />
-              <output for="colors"></output>
+        <div class="side">
+          <section id="editor" class="editor" aria-labelledby="editor-title">
+            <div class="editor-head">
+              <h2 id="editor-title">Colori e forme</h2>
+              <button type="button" id="undo" title="Annulla (Ctrl+Z)" aria-label="Annulla" disabled>↶</button>
+              <button type="button" id="redo" title="Ripeti (Ctrl+Maiusc+Z)" aria-label="Ripeti" disabled>↷</button>
             </div>
-          </div>
-          <div class="field">
-            <label for="minArea">Area minima</label>
-            <div class="slider">
-              <input type="range" id="minArea" name="minArea" min="0" max="100" />
-              <output for="minArea"></output>
+            <p id="hint" class="hint" aria-live="polite"></p>
+            <div id="swatches" class="swatches" role="group" aria-label="Colori in uso"></div>
+            <div id="selection" class="selection" hidden>
+              <p id="selected" aria-live="polite"></p>
+              <label id="color-field" class="color-field">Cambia colore <input type="color" id="pick-color" /></label>
+              <button type="button" id="merge">Unisci a…</button>
+              <button type="button" id="clear">Rendi trasparente</button>
+              <button type="button" id="whole">Seleziona tutto il colore</button>
+              <button type="button" id="deselect">Deseleziona</button>
             </div>
-            <small>Le macchie più piccole si fondono con ciò che le circonda.</small>
-          </div>
-          <div class="field">
-            <label for="tolerance">Semplificazione delle curve</label>
-            <div class="slider">
-              <input type="range" id="tolerance" name="tolerance" min="0.1" max="3" step="0.1" />
-              <output for="tolerance"></output>
-            </div>
-            <small>Valori alti danno meno nodi, ma contorni meno fedeli.</small>
-          </div>
-          <details>
-            <summary>File SVG</summary>
+            <button type="button" id="discard" hidden>Elimina tutte le modifiche</button>
+          </section>
+
+          <form id="settings" class="settings" aria-label="Parametri">
             <div class="field">
-              <label for="precision">Decimali delle coordinate</label>
+              <label class="check"><input type="checkbox" name="auto" checked /> Numero di colori automatico</label>
               <div class="slider">
-                <input type="range" id="precision" name="precision" min="0" max="4" />
-                <output for="precision"></output>
+                <input type="range" name="colors" min="2" max="64" value="16" disabled aria-label="Numero massimo di colori" />
+                <output for="colors"></output>
               </div>
             </div>
-            <label class="check"><input type="checkbox" name="groupByColor" /> Raggruppa per colore</label>
-            <label class="check"><input type="checkbox" name="sealSeams" /> Nascondi le giunture tra forme vicine</label>
-          </details>
-          <button type="reset">Valori predefiniti</button>
-        </form>
+            <div class="field">
+              <label for="minArea">Area minima</label>
+              <div class="slider">
+                <input type="range" id="minArea" name="minArea" min="0" max="100" />
+                <output for="minArea"></output>
+              </div>
+              <small>Le macchie più piccole si fondono con ciò che le circonda.</small>
+            </div>
+            <small id="locked" hidden>Numero di colori e area minima ridividono l’immagine: per cambiarli elimina prima le modifiche a colori e forme.</small>
+            <div class="field">
+              <label for="tolerance">Semplificazione delle curve</label>
+              <div class="slider">
+                <input type="range" id="tolerance" name="tolerance" min="0.1" max="3" step="0.1" />
+                <output for="tolerance"></output>
+              </div>
+              <small>Valori alti danno meno nodi, ma contorni meno fedeli.</small>
+            </div>
+            <details>
+              <summary>File SVG</summary>
+              <div class="field">
+                <label for="precision">Decimali delle coordinate</label>
+                <div class="slider">
+                  <input type="range" id="precision" name="precision" min="0" max="4" />
+                  <output for="precision"></output>
+                </div>
+              </div>
+              <label class="check"><input type="checkbox" name="groupByColor" /> Raggruppa per colore</label>
+              <label class="check"><input type="checkbox" name="sealSeams" /> Nascondi le giunture tra forme vicine</label>
+            </details>
+            <button type="reset">Valori predefiniti</button>
+          </form>
+        </div>
       </section>
     </main>
 

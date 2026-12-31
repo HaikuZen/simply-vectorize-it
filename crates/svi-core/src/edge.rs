@@ -39,8 +39,9 @@ pub struct Trace {
 }
 
 pub struct Edges<'a> {
+    /// Regioni di partenza, prima delle modifiche.
     regions: &'a Regions,
-    pixels: Vec<Blend>,
+    pixels: &'a [Blend],
     /// Ampiezza degli artefatti JPEG.
     noise: f32,
     residual: f32,
@@ -71,7 +72,7 @@ struct Crossing {
 }
 
 impl<'a> Edges<'a> {
-    pub fn new(pixels: Vec<Blend>, palette: &[[u8; 4]], regions: &'a Regions, noise: f32) -> Self {
+    pub fn new(pixels: &'a [Blend], palette: &[[u8; 4]], regions: &'a Regions, noise: f32) -> Self {
         let mut areas = vec![0u64; palette.len()];
         for (&color, &area) in regions.colors.iter().zip(&regions.areas).skip(1) {
             areas[usize::from(color)] += u64::from(area);
@@ -101,12 +102,17 @@ impl<'a> Edges<'a> {
                 .map(|p| middle(p[0], p[1]))
                 .collect::<Vec<Point>>()
         };
-        let model = self.model(chain);
-        let crossings: Vec<Crossing> = chain
-            .points
-            .windows(2)
-            .map(|p| self.crossing(p[0], p[1], chain.left, model))
-            .collect();
+        // Una catena tra regioni unite costeggia più coppie di quelle di
+        // partenza, e ogni tratto ha i suoi colori.
+        let sides: Vec<&[Vertex]> = chain.points.windows(2).collect();
+        let mut contrast = f32::INFINITY;
+        let mut crossings: Vec<Crossing> = Vec::with_capacity(sides.len());
+        for run in sides.chunk_by(|p, q| self.pair(p) == self.pair(q)) {
+            let (left, right) = self.pair(run[0]);
+            contrast = contrast.min(distance(self.color(left), self.color(right)));
+            let model = self.model(run, left, right);
+            crossings.extend(run.iter().map(|p| self.crossing(p[0], p[1], left, model)));
+        }
         if !is_smooth(&crossings) {
             return Trace {
                 points: middles(),
@@ -130,7 +136,7 @@ impl<'a> Edges<'a> {
             points
         };
         // Con poco contrasto i 256 livelli limitano la precisione.
-        let contrast = f64::from(distance(self.color(chain.left), self.color(chain.right)));
+        let contrast = f64::from(contrast);
         let error = 0.4 / 255.0 + f64::from(self.noise) * 2.0;
         let floor = if self.noise > 0.0 {
             NOISY_FLOOR
@@ -155,13 +161,23 @@ impl<'a> Edges<'a> {
         [if from.0 == to.0 { after - 1 } else { after - w }, after]
     }
 
+    /// Regioni di partenza a sinistra e a destra di un lato unitario.
+    fn pair(&self, side: &[Vertex]) -> (u32, u32) {
+        let (from, to) = (side[0], side[1]);
+        let [first, second] = self.cells(from, to).map(|i| self.regions.labels[i]);
+        if to.0 > from.0 || to.1 < from.1 {
+            (first, second)
+        } else {
+            (second, first)
+        }
+    }
+
     /// Prova a spiegare i pixel misti con i due colori soltanto; se non bastano,
     /// con un terzo che traspare.
-    fn model(&self, chain: &Chain) -> Model<'_> {
-        let (a, b) = (self.color(chain.left), self.color(chain.right));
-        let mixed: Vec<&Blend> = chain
-            .points
-            .windows(2)
+    fn model(&self, sides: &[&[Vertex]], left: u32, right: u32) -> Model<'_> {
+        let (a, b) = (self.color(left), self.color(right));
+        let mixed: Vec<&Blend> = sides
+            .iter()
             .flat_map(|p| self.cells(p[0], p[1]))
             .map(|i| &self.pixels[i])
             .filter(|c| {

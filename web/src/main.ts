@@ -1,4 +1,5 @@
 import { Cancelled, Converter } from "./converter.ts";
+import { Editor } from "./editor.ts";
 import type { Opened, Settings } from "./protocol.ts";
 import { fileSize, stats, svgName } from "./stats.ts";
 import { center, fit, pan, type Size, type View, zoom } from "./view.ts";
@@ -7,6 +8,8 @@ declare const VERSION: string;
 
 /** Oltre, il file non può essere un'immagine entro i limiti del convertitore. */
 const MAX_FILE = 100e6;
+/** Spostamento, in pixel, sotto il quale un trascinamento è un tocco. */
+const TAP = 5;
 /** Attesa dopo l'ultima modifica di un parametro. */
 const SETTLE = 200;
 
@@ -72,6 +75,19 @@ async function working<T>(message: string, task: Promise<T>): Promise<T> {
   }
 }
 
+const editor = new Editor({
+  changed() {
+    describe();
+    clearTimeout(timer);
+    void convert();
+  },
+  selected(veil) {
+    for (const old of result.querySelectorAll(".veil")) old.remove();
+    if (veil) result.append(veil);
+    place();
+  },
+});
+
 // Apertura -------------------------------------------------------------------
 
 async function open(file: File): Promise<void> {
@@ -107,11 +123,13 @@ function show(opened: Opened, name: string): void {
   source.replaceChildren(canvas);
   forgetResult();
   image = { width, height };
+  editor.reset(image);
   fileName = name;
   if (!defaults) {
     defaults = opened.defaults;
     fill(defaults);
   }
+  describe();
   element("source-info").textContent = `${number(width)} × ${number(height)}`;
   element("empty").hidden = true;
   element("workspace").hidden = false;
@@ -120,6 +138,7 @@ function show(opened: Opened, name: string): void {
 }
 
 function forgetResult(): void {
+  editor.forget();
   result.replaceChildren();
   element("result-info").textContent = "";
   download.removeAttribute("href");
@@ -142,10 +161,12 @@ async function convert(quiet = false): Promise<void> {
   const current = session;
   outdated = true;
   try {
-    const { svg, milliseconds } = await working(
+    const edits = editor.edits;
+    const converted = await working(
       "Conversione in corso…",
-      converter.convert(read()),
+      converter.convert(read(), edits),
     );
+    const { svg, milliseconds } = converted;
     const blob = new Blob([svg], { type: "image/svg+xml" });
     const url = URL.createObjectURL(blob);
     const next = new Image();
@@ -161,6 +182,7 @@ async function convert(quiet = false): Promise<void> {
     const old = svgUrl;
     svgUrl = url;
     result.replaceChildren(next);
+    editor.update(converted, edits);
     place();
     if (old) URL.revokeObjectURL(old);
     download.href = url;
@@ -216,17 +238,27 @@ function fill(settings: Settings): void {
 }
 
 function describe(): void {
-  field("colors").disabled = field("auto").checked;
+  // Le modifiche valgono per una segmentazione precisa.
+  const locked = editor.edited;
+  field("auto").disabled = locked;
+  field("minArea").disabled = locked;
+  field("colors").disabled = locked || field("auto").checked;
+  element("locked").hidden = !locked;
   for (const slider of form.querySelectorAll<HTMLInputElement>("input[type=range]")) {
     const unit = slider.name === "minArea" || slider.name === "tolerance" ? " px" : "";
-    const text = slider.disabled ? "auto" : number(slider.valueAsNumber, 1) + unit;
+    const auto = slider.name === "colors" && field("auto").checked;
+    const text = auto ? "auto" : number(slider.valueAsNumber, 1) + unit;
     slider.setAttribute("aria-valuetext", text);
     const output = slider.parentElement?.querySelector("output");
     if (output) output.textContent = text;
   }
 }
 
-form.addEventListener("input", () => {
+/** Parametri che cambiano la segmentazione, e non solo il disegno. */
+const SEGMENTING = ["auto", "colors", "minArea"];
+
+form.addEventListener("input", ({ target }) => {
+  if (image && SEGMENTING.includes((target as HTMLInputElement).name)) editor.reset(image);
   describe();
   clearTimeout(timer);
   outdated = true;
@@ -235,7 +267,9 @@ form.addEventListener("input", () => {
 form.addEventListener("reset", (event) => {
   event.preventDefault();
   if (!defaults) return;
-  fill(defaults);
+  const { colors, minArea } = editor.edited ? read() : defaults;
+  if (image && !editor.edited) editor.reset(image);
+  fill({ ...defaults, colors, minArea });
   clearTimeout(timer);
   void convert();
 });
@@ -290,6 +324,10 @@ for (const pane of panes) {
     const box = pane.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   };
+  /** Punto premuto, finché può essere un tocco e non un trascinamento. */
+  let tap: { x: number; y: number } | undefined;
+  const pick = ({ x, y }: { x: number; y: number }) =>
+    editor.pick((x - view.x) / view.scale, (y - view.y) / view.scale);
   const middle = () => {
     const [a, b = a] = [...pointers.values()];
     if (!a || !b) return { x: 0, y: 0, spread: 0 };
@@ -299,9 +337,14 @@ for (const pane of panes) {
     if (event.button !== 0 || pointers.size === 2) return;
     pane.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, position(event));
+    tap = pointers.size === 1 ? position(event) : undefined;
   });
   pane.addEventListener("pointermove", (event) => {
     if (!pointers.has(event.pointerId)) return;
+    const at = position(event);
+    // La mano trema: piccoli spostamenti non muovono l'immagine.
+    if (tap && Math.hypot(at.x - tap.x, at.y - tap.y) < TAP) return;
+    tap = undefined;
     const before = middle();
     pointers.set(event.pointerId, position(event));
     const after = middle();
@@ -311,7 +354,10 @@ for (const pane of panes) {
     }
   });
   for (const end of ["pointerup", "pointercancel"] as const) {
-    pane.addEventListener(end, (event) => pointers.delete(event.pointerId));
+    pane.addEventListener(end, (event) => {
+      if (pointers.delete(event.pointerId) && tap && end === "pointerup") pick(tap);
+      tap = undefined;
+    });
   }
   pane.addEventListener(
     "wheel",
@@ -335,6 +381,10 @@ for (const pane of panes) {
       "+": () => zoomBy(1.5),
       "-": () => zoomBy(1 / 1.5),
       "0": refit,
+      Enter: () => {
+        const { width, height } = paneSize();
+        pick({ x: width / 2, y: height / 2 });
+      },
     };
     const move = moves[event.key];
     if (!move) return;
