@@ -325,7 +325,7 @@ fn strip(cell: impl Fn(isize) -> Option<(f64, bool, bool)>) -> Option<f64> {
             return None;
         }
     }
-    (width > 0.2).then(|| moment / width - width / 2.0 + 0.5)
+    (width > 0.2).then_some(moment / width - width / 2.0 + 0.5)
 }
 
 /// Un confine è sfumato se quasi ogni gradino del reticolo ha accanto un pixel
