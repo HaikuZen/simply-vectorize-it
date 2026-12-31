@@ -140,7 +140,7 @@ mod tests {
         for engine in Engine::ALL {
             let svg = engine.vectorize(&image).unwrap();
             assert_eq!(svg, engine.vectorize(&image).unwrap());
-            assert!(svg.contains("<path"));
+            assert!(svg.contains(" fill=\""));
             assert!(!svg.contains("<script") && !svg.contains("href"));
         }
     }

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::ops::{Add, Mul, Sub};
 
 use crate::edge::{Edges, Trace};
+use crate::primitive;
 use crate::topology::{Chain, OUTSIDE, Topology, Vertex};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -40,19 +41,19 @@ impl Mul<f64> for Point {
 }
 
 impl Point {
-    fn dot(self, o: Self) -> f64 {
+    pub fn dot(self, o: Self) -> f64 {
         self.x * o.x + self.y * o.y
     }
 
-    fn cross(self, o: Self) -> f64 {
+    pub fn cross(self, o: Self) -> f64 {
         self.x * o.y - self.y * o.x
     }
 
-    fn length(self) -> f64 {
+    pub fn length(self) -> f64 {
         self.dot(self).sqrt()
     }
 
-    fn unit(self) -> Option<Self> {
+    pub fn unit(self) -> Option<Self> {
         let length = self.length();
         (length > 1e-9).then(|| self * (1.0 / length))
     }
@@ -70,12 +71,19 @@ fn from_vertex((x, y): Vertex) -> Point {
 pub enum Segment {
     Line(Point),
     Cubic(Point, Point, Point),
+    /// Arco di ellisse minore di mezzo giro, con l'angolo dell'asse in gradi.
+    Arc {
+        radii: Point,
+        angle: f64,
+        clockwise: bool,
+        end: Point,
+    },
 }
 
 impl Segment {
     pub fn end(&self) -> Point {
         match *self {
-            Self::Line(p) | Self::Cubic(_, _, p) => p,
+            Self::Line(p) | Self::Cubic(_, _, p) | Self::Arc { end: p, .. } => p,
         }
     }
 }
@@ -98,6 +106,17 @@ impl Curve {
             .map(|(i, s)| match *s {
                 Segment::Line(_) => Segment::Line(points[i]),
                 Segment::Cubic(a, b, _) => Segment::Cubic(b, a, points[i]),
+                Segment::Arc {
+                    radii,
+                    angle,
+                    clockwise,
+                    ..
+                } => Segment::Arc {
+                    radii,
+                    angle,
+                    clockwise: !clockwise,
+                    end: points[i],
+                },
             })
             .collect();
         Self {
@@ -135,12 +154,18 @@ pub fn fit_all(
     height: u32,
     tolerance: f64,
 ) -> Vec<Curve> {
+    let parts = if topology.chains.len() > MANY_CHAINS {
+        1
+    } else {
+        PARTS
+    };
     let samples: Vec<Option<Samples>> = topology
         .chains
         .iter()
         .map(|chain| {
             let border = chain.left == OUTSIDE || chain.right == OUTSIDE;
-            (!border).then(|| Samples::new(edges.trace(chain), chain.ends.is_none(), tolerance))
+            (!border)
+                .then(|| Samples::new(edges.trace(chain), chain.ends.is_none(), tolerance, parts))
         })
         .collect();
     let nodes = place_nodes(topology, &samples, width, height);
@@ -234,6 +259,31 @@ fn fit_line(points: impl Iterator<Item = Point> + Clone) -> Option<Line> {
     })
 }
 
+/// La stessa retta, resa orizzontale o verticale se ne è quasi indistinguibile.
+fn level(line: &Line, points: impl Iterator<Item = Point> + Clone, noise: f64) -> Option<Line> {
+    let d = line.direction;
+    let direction = if d.x.abs() > d.y.abs() {
+        point(d.x.signum(), 0.0)
+    } else {
+        point(0.0, d.y.signum())
+    };
+    let drift = d.cross(direction).abs();
+    let (mut count, mut error, mut reach) = (0.0, 0.0, 0.0f64);
+    for p in points {
+        let offset = p - line.origin;
+        count += 1.0;
+        error += offset.cross(direction).powi(2);
+        reach = reach.max(offset.dot(direction).abs());
+    }
+    (reach * drift <= noise * LEVEL_DRIFT
+        && error <= line.error + noise.powi(2) * count * LEVEL_ERROR)
+        .then_some(Line {
+            origin: line.origin,
+            direction,
+            error,
+        })
+}
+
 fn intersect(a: &Line, b: &Line) -> Option<Point> {
     let cross = a.direction.cross(b.direction);
     if cross.abs() < 0.15 {
@@ -244,23 +294,26 @@ fn intersect(a: &Line, b: &Line) -> Option<Point> {
 }
 
 /// Campioni di una catena, con accesso ciclico se è chiusa.
-struct Samples {
-    points: Vec<Point>,
+pub struct Samples {
+    pub points: Vec<Point>,
     closed: bool,
-    noise: f64,
+    pub noise: f64,
+    /// Candidati per ogni parte della divisione ricorsiva.
+    parts: isize,
     /// Distanza massima tra curva e campioni.
-    tolerance: f64,
+    pub tolerance: f64,
     /// Campioni da ignorare accanto a spigoli e nodi: la copertura vi misura
     /// l'area smussata, non la posizione di un solo lato.
     skip: isize,
 }
 
 impl Samples {
-    fn new(trace: Trace, closed: bool, tolerance: f64) -> Self {
+    fn new(trace: Trace, closed: bool, tolerance: f64, parts: isize) -> Self {
         Self {
             points: trace.points,
             closed,
             noise: trace.noise,
+            parts,
             tolerance: tolerance * if trace.smooth { SMOOTH_TOLERANCE } else { 1.0 },
             skip: isize::from(trace.smooth),
         }
@@ -360,82 +413,434 @@ fn fit_chain(chain: &Chain, samples: &Samples, ends: Option<[Point; 2]>) -> Curv
     if samples.closed && n <= if samples.skip > 0 { 5 } else { 8 } {
         return polyline(chain, ends);
     }
-    let corners = find_corners(samples);
-
-    // Tratti tra spigoli consecutivi, come intervalli di campioni.
-    let mut cuts: Vec<isize> = corners.iter().map(|c| c.after).collect();
-    let mut curve = match ends {
-        Some([start, _]) => {
-            cuts.insert(0, 0);
-            cuts.push(n);
-            Curve {
-                start,
-                segments: Vec::new(),
-            }
-        }
-        None if cuts.is_empty() => return fit_smooth_loop(samples),
-        None => {
-            cuts.push(cuts[0] + n);
-            Curve {
-                start: Point::default(),
-                segments: Vec::new(),
-            }
-        }
-    };
-    let spans: Vec<Span> = cuts
+    if samples.closed
+        && let Some(curve) = primitive::detect(samples)
+    {
+        return curve;
+    }
+    let breaks = best_breaks(samples, ends);
+    let count = breaks.len() - 1;
+    let lines: Vec<Option<Line>> = breaks
         .windows(2)
-        .map(|c| Span::new(samples, c[0], c[1]))
-        .collect();
-    let vertices: Vec<[Point; 2]> = corners
-        .iter()
-        .enumerate()
-        .map(|(i, corner)| {
-            let count = spans.len();
-            let (before, after) = if samples.closed {
-                (&spans[(i + count - 1) % count], &spans[i])
-            } else {
-                (&spans[i], &spans[i + 1])
-            };
-            corner.locate(samples, before.straight, after.straight)
+        .map(|b| {
+            let joints = [&b[0], &b[1]].map(|b| b.joint(samples, None, None));
+            straight(samples, [&b[0], &b[1]], [&joints[0], &joints[1]])
         })
         .collect();
-    // Ogni spigolo ha un punto d'arrivo e uno di partenza, diversi solo se il
-    // tratto finisce con un'estremità piatta.
-    let (start, targets): (Point, Vec<[Point; 2]>) = match ends {
-        Some([start, end]) => (
-            start,
-            vertices.iter().copied().chain([[end, end]]).collect(),
-        ),
-        None => {
-            let rest = vertices[1..].iter().copied();
-            (vertices[0][1], rest.chain([vertices[0]]).collect())
-        }
-    };
-    curve.start = start;
-    let mut from = start;
-    for (span, [to, leave]) in spans.iter().zip(targets) {
-        if span.straight.is_some() {
-            curve.segments.push(Segment::Line(to));
-        } else {
-            let skip = if span.to - span.from > 4 {
-                samples.skip
+    // Ogni interruzione ha un punto d'arrivo e uno di partenza, diversi solo se
+    // un tratto sottile finisce con un'estremità piatta.
+    let joints: Vec<Joint> = (0..=count)
+        .map(|i| {
+            let (before, after) = if samples.closed {
+                (lines[(i + count - 1) % count], lines[i % count])
             } else {
-                0
+                (
+                    i.checked_sub(1).and_then(|i| lines[i]),
+                    lines.get(i).copied().flatten(),
+                )
             };
-            let points: Vec<Point> = samples.range(span.from + skip, span.to - skip).collect();
-            fit_curved(&points, from, to, None, None, samples, &mut curve.segments);
+            breaks[i].joint(samples, before, after)
+        })
+        .collect();
+    let mut curve = Curve {
+        start: joints[0].leave,
+        segments: Vec::new(),
+    };
+    for (i, line) in lines.iter().enumerate() {
+        let (from, to) = (&joints[i], &joints[i + 1]);
+        if line.is_some() {
+            curve.segments.push(Segment::Line(to.arrive));
+        } else {
+            let points = span_points(samples, &breaks[i], &breaks[i + 1]);
+            let (start, end) = (from.tangent, to.tangent.map(|t| t * -1.0));
+            let (c1, c2, ..) = fit_cubic(&points, from.leave, to.arrive, start, end, f64::INFINITY);
+            curve.segments.push(Segment::Cubic(c1, c2, to.arrive));
         }
-        if leave != to {
-            curve.segments.push(Segment::Line(leave));
+        if to.leave != to.arrive {
+            curve.segments.push(Segment::Line(to.leave));
         }
-        from = leave;
     }
     curve
 }
 
+/// Punto in cui un tratto può finire e cominciarne un altro.
+#[derive(Clone, Copy)]
+struct Break {
+    /// Tra i campioni `at - 1` e `at`.
+    at: isize,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    /// Nodo tra più regioni, già collocato.
+    Node(Point),
+    Corner(Corner),
+    /// La curva prosegue con la stessa tangente.
+    Smooth(Point, Point),
+}
+
+struct Joint {
+    arrive: Point,
+    leave: Point,
+    /// Direzione di marcia, se è imposta.
+    tangent: Option<Point>,
+}
+
+impl Break {
+    fn joint(&self, samples: &Samples, before: Option<Line>, after: Option<Line>) -> Joint {
+        match self.kind {
+            Kind::Node(p) => Joint {
+                arrive: p,
+                leave: p,
+                tangent: None,
+            },
+            Kind::Corner(corner) => {
+                let [arrive, leave] = corner.locate(samples, before, after);
+                Joint {
+                    arrive,
+                    leave,
+                    tangent: None,
+                }
+            }
+            Kind::Smooth(p, tangent) => {
+                // Accanto a una retta la curva deve partire dalla retta.
+                let line = [before, after]
+                    .into_iter()
+                    .flatten()
+                    .find(|l| l.direction != Point::default());
+                let (p, tangent) = line.map_or((p, tangent), |l| {
+                    let along = (p - l.origin).dot(l.direction);
+                    (l.origin + l.direction * along, l.direction)
+                });
+                Joint {
+                    arrive: p,
+                    leave: p,
+                    tangent: Some(tangent),
+                }
+            }
+        }
+    }
+
+    fn moved(&self, by: isize) -> Self {
+        Self {
+            at: self.at + by,
+            kind: self.kind,
+        }
+    }
+}
+
+/// Campioni utili tra due interruzioni.
+fn span_points(samples: &Samples, a: &Break, b: &Break) -> Vec<Point> {
+    let skip = |k: &Break| {
+        if b.at - a.at > 4 && !matches!(k.kind, Kind::Smooth(..)) {
+            samples.skip
+        } else {
+            0
+        }
+    };
+    samples.range(a.at + skip(a), b.at - skip(b)).collect()
+}
+
+/// Costo di un segmento, di una curva e di uno spigolo; peso dello scarto
+/// quadratico, in unità di rumore; costo di un tratto fuori tolleranza.
+const LINE_COST: f64 = 1.0;
+const CUBIC_COST: f64 = 1.2;
+const CORNER_COST: f64 = 0.5;
+const ERROR_WEIGHT: f64 = 0.05;
+const MISFIT_COST: f64 = 1.0;
+/// Seno dell'angolo entro cui una retta prosegue una curva.
+const SAME_DIRECTION: f64 = 0.05;
+/// Candidati per ogni parte della divisione ricorsiva. Con moltissime catene
+/// l'immagine è quasi solo rumore, e cercare la curva migliore non serve.
+const PARTS: isize = 3;
+const MANY_CHAINS: usize = 100_000;
+/// Distanza minima tra due candidati senza spigolo, in campioni.
+const SPACING: isize = 2;
+/// Dopo questi fallimenti di seguito, per ogni parte oltre la prima, non si
+/// allunga più un tratto.
+const FAILURES: isize = 3;
+/// Una retta si raddrizza se agli estremi si sposta di questa frazione del
+/// rumore, e se lo scarto quadratico medio cresce al massimo di tanto.
+const LEVEL_DRIFT: f64 = 0.7;
+const LEVEL_ERROR: f64 = 0.3;
+
+/// Interruzioni che descrivono la catena con meno segmenti ed errore minore,
+/// scelte insieme con la programmazione dinamica. In una catena chiusa la prima
+/// è ripetuta in fondo.
+fn best_breaks(samples: &Samples, ends: Option<[Point; 2]>) -> Vec<Break> {
+    let n = samples.points.len() as isize;
+    match ends {
+        Some([start, end]) => {
+            let node = |at, p| Break {
+                at,
+                kind: Kind::Node(p),
+            };
+            let mut all = vec![node(0, start), node(n, end)];
+            // Due tratti costano almeno due segmenti: se uno solo costa meno, non
+            // serve cercare altro.
+            let joints = [0, 1].map(|i: usize| all[i].joint(samples, None, None));
+            let whole = span_cost(
+                samples,
+                [&all[0], &all[1]],
+                [&joints[0], &joints[1]],
+                false,
+                2.0 * LINE_COST,
+            );
+            let hasty = samples.parts == 1 && n < 12;
+            if hasty || whole.is_some_and(|cost| cost <= 2.0 * LINE_COST) {
+                return all;
+            }
+            let inner = candidates(samples).into_iter();
+            all.splice(1..1, inner.filter(|b| b.at > 0 && b.at < n));
+            shortest(samples, &all).0
+        }
+        None => {
+            let candidates = candidates(samples);
+            // Il giro deve cominciare da un'interruzione: si prova dalla prima
+            // e poi da una di quelle scelte, lontana dall'inizio.
+            let around = |first: usize| {
+                let turn = candidates[first..].iter().copied();
+                let rest = candidates[..=first].iter().map(|b| b.moved(n));
+                shortest(samples, &turn.chain(rest).collect::<Vec<_>>())
+            };
+            let (breaks, cost) = around(0);
+            let middle = breaks[breaks.len() / 2].at.rem_euclid(n);
+            let wanted = &breaks[breaks.len() / 2];
+            let again = candidates.iter().position(|b| {
+                b.at == middle
+                    && matches!(b.kind, Kind::Corner(_)) == matches!(wanted.kind, Kind::Corner(_))
+            });
+            match again.map(around) {
+                Some((better, lower)) if lower < cost => better,
+                _ => breaks,
+            }
+        }
+    }
+}
+
+/// Cammino di costo minimo dalla prima all'ultima interruzione.
+fn shortest(samples: &Samples, all: &[Break]) -> (Vec<Break>, f64) {
+    let last = all.len() - 1;
+    let mut best = vec![(f64::INFINITY, 0usize); all.len()];
+    best[0].0 = 0.0;
+    let joints: Vec<Joint> = all.iter().map(|b| b.joint(samples, None, None)).collect();
+    for i in 0..last {
+        let mut failures = 0;
+        for j in i + 1..=last {
+            if all[j].at <= all[i].at {
+                continue;
+            }
+            // Un giro non può essere una sola curva.
+            if samples.closed && i == 0 && j == last {
+                break;
+            }
+            // Nemmeno il tratto più economico migliorerebbe questo punto.
+            if best[i].0 + LINE_COST >= best[j].0 {
+                continue;
+            }
+            let short = all[j].at - all[i].at < 8;
+            let next = all[i..j]
+                .iter()
+                .all(|b| b.at == all[i].at || b.at == all[j].at);
+            match span_cost(
+                samples,
+                [&all[i], &all[j]],
+                [&joints[i], &joints[j]],
+                next,
+                best[j].0 - best[i].0,
+            ) {
+                Some(cost) => {
+                    failures = 0;
+                    let corner = match all[j].kind {
+                        Kind::Corner(_) => CORNER_COST,
+                        _ => 0.0,
+                    };
+                    let total = best[i].0 + cost + corner;
+                    if total < best[j].0 {
+                        best[j] = (total, i);
+                    }
+                }
+                None if short => {}
+                None => {
+                    failures += 1;
+                    if failures > FAILURES * (samples.parts - 1) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    let mut path = vec![all[last]];
+    let mut at = last;
+    while at > 0 {
+        at = best[at].1;
+        path.push(all[at]);
+    }
+    path.reverse();
+    (path, best[last].0)
+}
+
+/// Il tratto è una retta, e prosegue le tangenti imposte ai suoi estremi.
+fn straight(samples: &Samples, [a, b]: [&Break; 2], [from, to]: [&Joint; 2]) -> Option<Line> {
+    Span::new(samples, a.at, b.at).straight.filter(|line| {
+        [from, to].into_iter().all(|joint| {
+            joint.tangent.is_none_or(|t| {
+                line.direction == Point::default()
+                    || (t.cross(line.direction).abs() < SAME_DIRECTION
+                        && t.dot(line.direction) > 0.0)
+            })
+        })
+    })
+}
+
+/// Costo di un tratto, o `None` se è fuori tolleranza. Oltre `useful` il valore
+/// esatto non serve.
+fn span_cost(
+    samples: &Samples,
+    [a, b]: [&Break; 2],
+    [from, to]: [&Joint; 2],
+    next: bool,
+    useful: f64,
+) -> Option<f64> {
+    let unit = samples.noise.powi(2);
+    if let Some(line) = straight(samples, [a, b], [from, to]) {
+        return Some(LINE_COST + ERROR_WEIGHT * line.error / unit);
+    }
+    let mut points = span_points(samples, a, b);
+    let full = points.len();
+    if full > 64 {
+        points = (0..64).map(|i| points[i * full / 64]).collect();
+    }
+    let end = to.tangent.map(|t| t * -1.0);
+    // I tratti corti e quelli tra candidati vicini sono sempre possibili: così
+    // una soluzione esiste sempre.
+    let forced = full < 8 || next;
+    let scale = full as f64 / points.len().max(1) as f64;
+    let allowed = unit * points.len() as f64;
+    let affordable = ((useful - CUBIC_COST) / ERROR_WEIGHT * unit / scale).max(0.0);
+    let limit = if forced {
+        affordable
+    } else {
+        affordable.min(allowed)
+    };
+    let (_, _, worst, error, _) =
+        fit_cubic(&points, from.leave, to.arrive, from.tangent, end, limit);
+    let accepted = worst <= samples.tolerance && error <= allowed;
+    let penalty = if accepted {
+        0.0
+    } else {
+        MISFIT_COST * if full < 8 { 1.0 } else { 3.0 }
+    };
+    (accepted || forced).then_some(CUBIC_COST + penalty + ERROR_WEIGHT * error * scale / unit)
+}
+
+/// Possibili interruzioni, in ordine: gli spigoli plausibili e punti intermedi
+/// più fitti dove una divisione ricorsiva ne avrebbe bisogno.
+fn candidates(samples: &Samples) -> Vec<Break> {
+    let n = samples.points.len() as isize;
+    let mut out: Vec<Break> = find_corners(samples)
+        .into_iter()
+        .map(|c| Break {
+            at: c.after,
+            kind: Kind::Corner(c),
+        })
+        .collect();
+    let mut cuts: Vec<isize> = Vec::new();
+    let edges: Vec<isize> = if out.is_empty() || !samples.closed {
+        let mut e = vec![0];
+        e.extend(out.iter().map(|b| b.at));
+        e.push(n);
+        e
+    } else {
+        let mut e: Vec<isize> = out.iter().map(|b| b.at).collect();
+        e.push(e[0] + n);
+        e
+    };
+    for pair in edges.windows(2) {
+        subdivide(samples, pair[0], pair[1], &mut cuts);
+        cuts.push(pair[1]);
+    }
+    if out.is_empty() && samples.closed {
+        cuts.push(0);
+    }
+    cuts.iter_mut().for_each(|c| *c = c.rem_euclid(n));
+    cuts.sort_unstable();
+    cuts.dedup();
+    let parts = samples.parts;
+    let mut extra: Vec<isize> = Vec::new();
+    for (i, &a) in cuts.iter().enumerate() {
+        let b = if i + 1 < cuts.len() {
+            cuts[i + 1]
+        } else if samples.closed {
+            cuts[0] + n
+        } else {
+            n
+        };
+        extra.extend((0..parts).map(|k| (a + (b - a) * k / parts).rem_euclid(n)));
+    }
+    extra.sort_unstable();
+    // Interruzioni più vicine di così sono indistinguibili.
+    let mut last = isize::MIN / 2;
+    extra.retain(|&at| {
+        let far = at - last >= SPACING * (1 + isize::from(parts == 1));
+        if far {
+            last = at;
+        }
+        far
+    });
+    for at in extra {
+        if !samples.closed && (at < 2 || at > n - 2) {
+            continue;
+        }
+        let (p, tangent) = frame_at(samples, at);
+        out.push(Break {
+            at,
+            kind: Kind::Smooth(p, tangent),
+        });
+    }
+    out.sort_by_key(|b| (b.at, matches!(b.kind, Kind::Smooth(..))));
+    out
+}
+
+/// Punto e direzione del bordo tra i campioni `at - 1` e `at`.
+fn frame_at(samples: &Samples, at: isize) -> (Point, Point) {
+    let n = samples.points.len() as isize;
+    let (low, high) = if samples.closed {
+        let reach = (n / 2).min(14);
+        (at - reach, at + reach + 1)
+    } else {
+        ((at - 14).max(0), (at + 15).min(n))
+    };
+    let window: Vec<Point> = samples.range(low, high).collect();
+    local_frame(&window, (at - low) as usize, samples.noise)
+}
+
+/// Divide un tratto finché ogni parte è una sola cubica: serve a sapere dove la
+/// forma ha più dettagli.
+fn subdivide(samples: &Samples, from: isize, to: isize, out: &mut Vec<isize>) {
+    let count = to - from;
+    if count < 8 {
+        return;
+    }
+    let step = (count / 64).max(1);
+    let points: Vec<Point> = (0..count / step)
+        .map(|i| samples.at(from + i * step))
+        .collect();
+    let limit = samples.noise.powi(2) * points.len() as f64;
+    let ends = (samples.at(from), samples.at(to - 1));
+    let (_, _, worst, error, position) = fit_cubic(&points, ends.0, ends.1, None, None, limit);
+    if worst <= samples.tolerance && error <= limit {
+        return;
+    }
+    let margin = (count / 4).max(3);
+    let split = from + (position as isize * step).clamp(margin, count - margin);
+    subdivide(samples, from, split, out);
+    out.push(split);
+    subdivide(samples, split, to, out);
+}
+
 struct Span {
-    from: isize,
-    to: isize,
     /// Presente se il tratto è un unico segmento.
     straight: Option<Line>,
 }
@@ -457,21 +862,27 @@ impl Span {
                 let trim = (count / 8).min(2).max(skip);
                 let core = samples.range(from + trim, to - trim);
                 let count = (count - 2 * trim) as f64;
-                fit_line(core.clone()).filter(|line| {
+                let fits = |line: &Line| {
                     let near = |p: Point, limit: f64| {
                         (p - line.origin).cross(line.direction).abs() <= limit
                     };
                     line.error <= samples.noise.powi(2) * count
                         && core.clone().all(|p| near(p, samples.tolerance))
                         && points.clone().all(|p| near(p, samples.tolerance * 2.5))
+                };
+                fit_line(core.clone()).filter(fits).map(|line| {
+                    level(&line, core.clone(), samples.noise)
+                        .filter(fits)
+                        .unwrap_or(line)
                 })
             }
         };
-        Self { from, to, straight }
+        Self { straight }
     }
 }
 
 /// Spigolo tra i campioni `after - 1` e `after`.
+#[derive(Clone, Copy)]
 struct Corner {
     after: isize,
     before_arm: Line,
@@ -508,8 +919,14 @@ impl Corner {
             return [end(&a), end(&b)];
         }
         // Una punta acuta perde i pixel in cui è più stretta di uno: l'incrocio
-        // può stare tanto più fuori quanto più l'angolo è chiuso.
-        let reach = 0.9 + 0.6 * (turn / 2.0).tan();
+        // può stare tanto più fuori quanto più l'angolo è chiuso. Se i lati sono
+        // rette intere, l'incrocio è più affidabile della posizione dello
+        // spigolo tra i campioni.
+        let whole = [before, after]
+            .iter()
+            .all(|l| l.is_some_and(|l| l.direction != Point::default()));
+        let slack = if whole { 2.0 } else { 0.9 };
+        let reach = slack + 0.6 * (turn / 2.0).tan();
         let vertex = intersect(&a, &b)
             .filter(|p| (*p - middle).length() <= reach)
             .unwrap_or(middle);
@@ -592,7 +1009,7 @@ fn find_corners(samples: &Samples) -> Vec<Corner> {
             .into_iter()
             .flatten()
             .min();
-        if gap.is_none_or(|gap| gap >= 3.max(k * 2 / 3)) {
+        if gap.is_none_or(|gap| gap >= 2.max(k * 3 / 10)) {
             kept.insert(at, corner);
         }
     }
@@ -709,74 +1126,6 @@ fn parabola(window: &[Point]) -> Option<(Point, Point, f64)> {
     Some((a, b, error))
 }
 
-/// Catena chiusa senza spigoli: parte da un campione qualsiasi e si richiude
-/// con la stessa tangente.
-fn fit_smooth_loop(samples: &Samples) -> Curve {
-    let n = samples.points.len();
-    let reach = (n / 2).min(14) as isize;
-    let around: Vec<Point> = samples.range(-reach, reach + 1).collect();
-    let (start, tangent) = local_frame(&around, reach as usize, samples.noise);
-    let points: Vec<Point> = samples.range(1, n as isize).collect();
-    let mut segments = Vec::new();
-    // Una sola cubica non può richiudersi bene: si parte da due metà.
-    let middle = points.len() / 2;
-    let (split, direction) = local_frame(&points, middle, samples.noise);
-    fit_curved(
-        &points[..middle],
-        start,
-        split,
-        Some(tangent),
-        Some(direction * -1.0),
-        samples,
-        &mut segments,
-    );
-    fit_curved(
-        &points[middle + 1..],
-        split,
-        start,
-        Some(direction),
-        Some(tangent * -1.0),
-        samples,
-        &mut segments,
-    );
-    Curve { start, segments }
-}
-
-/// Adatta una cubica e, se non basta, divide il tratto mantenendo la tangente.
-/// Le tangenti puntano verso l'interno; `None` lascia libera la direzione.
-fn fit_curved(
-    points: &[Point],
-    from: Point,
-    to: Point,
-    start: Option<Point>,
-    end: Option<Point>,
-    samples: &Samples,
-    out: &mut Vec<Segment>,
-) {
-    let (c1, c2, worst, error, position) = fit_cubic(points, from, to, start, end);
-    let accepted =
-        worst <= samples.tolerance && error <= samples.noise.powi(2) * points.len() as f64;
-    if accepted || points.len() < 8 {
-        out.push(Segment::Cubic(c1, c2, to));
-        return;
-    }
-    // Vicino agli estremi la stima della tangente avrebbe pochi campioni.
-    let margin = (points.len() / 4).max(3);
-    let split = position.clamp(margin, points.len() - 1 - margin);
-    let (middle, tangent) = local_frame(points, split, samples.noise);
-    let back = Some(tangent * -1.0);
-    fit_curved(&points[..split], from, middle, start, back, samples, out);
-    fit_curved(
-        &points[split + 1..],
-        middle,
-        to,
-        Some(tangent),
-        end,
-        samples,
-        out,
-    );
-}
-
 fn bezier([p0, p1, p2, p3]: [Point; 4], t: f64) -> (Point, Point, Point) {
     let s = 1.0 - t;
     let value =
@@ -788,13 +1137,15 @@ fn bezier([p0, p1, p2, p3]: [Point; 4], t: f64) -> (Point, Point, Point) {
 
 /// Minimi quadrati sui punti di controllo interni, con riparametrizzazione di
 /// Newton. Restituisce i controlli, lo scarto massimo, quello quadratico totale
-/// e l'indice del campione peggiore.
+/// e l'indice del campione peggiore. Si ferma prima se lo scarto è molto oltre
+/// `limit`.
 fn fit_cubic(
     points: &[Point],
     from: Point,
     to: Point,
     start: Option<Point>,
     end: Option<Point>,
+    limit: f64,
 ) -> (Point, Point, f64, f64, usize) {
     let mut all = Vec::with_capacity(points.len() + 2);
     all.push(from);
@@ -823,8 +1174,13 @@ fn fit_cubic(
                 (worst, position) = (distance, i);
             }
         }
-        if best.is_none_or(|b| total < b.3) {
+        let before = best.map_or(f64::INFINITY, |b| b.3);
+        if total < before {
             best = Some((c1, c2, worst, total, position));
+        }
+        // I passi successivi non cambierebbero più nulla, o non basterebbero.
+        if total > before * 0.98 || total > limit * 4.0 {
+            break;
         }
     }
     best.unwrap_or((from, to, 0.0, 0.0, 0))
@@ -840,12 +1196,18 @@ fn solve_controls(
     length: f64,
 ) -> (Point, Point) {
     // Ogni incognita sposta uno dei due controlli lungo una direzione.
-    let axes = [point(1.0, 0.0), point(0.0, 1.0)];
-    let directions = |fixed: Option<Point>| fixed.map_or(axes.to_vec(), |d| vec![d]);
-    let (first, second) = (directions(start), directions(end));
-    let split = first.len();
-    let unknowns: Vec<Point> = first.into_iter().chain(second).collect();
-    let n = unknowns.len();
+    let mut unknowns = [Point::default(); 4];
+    let mut n = 0;
+    let mut add = |fixed: Option<Point>| {
+        let axes = [fixed.unwrap_or(point(1.0, 0.0)), point(0.0, 1.0)];
+        for &axis in &axes[..if fixed.is_some() { 1 } else { 2 }] {
+            unknowns[n] = axis;
+            n += 1;
+        }
+        n
+    };
+    let split = add(start);
+    let n = add(end);
     // Un'attrazione debole verso i terzi della corda evita soluzioni degeneri
     // quando i campioni sono pochi.
     let third = length / 3.0;
@@ -963,6 +1325,33 @@ mod tests {
                     p,
                 ],
                 Segment::Cubic(a, b, p) => [from, a, b, p],
+                Segment::Arc {
+                    radii, angle, end, ..
+                } => {
+                    // Quarto di cerchio: basta per le prove.
+                    assert!(radii.x == radii.y && angle == 0.0);
+                    let chord = end - from;
+                    let side = if matches!(
+                        s,
+                        Segment::Arc {
+                            clockwise: true,
+                            ..
+                        }
+                    ) {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let out = point(chord.y, -chord.x) * side;
+                    let k = 0.552_284_75 / 2.0;
+                    let turn = |d: Point, e: Point| (d + e) * k;
+                    [
+                        from,
+                        from + turn(chord, out),
+                        end + turn(chord * -1.0, out),
+                        end,
+                    ]
+                }
             };
             out.extend((0..32).map(|i| bezier(points, f64::from(i) / 32.0).0));
             from = s.end();
@@ -1008,7 +1397,10 @@ mod tests {
             assert_eq!(curve.segments.len(), 4, "{degrees}°: {curve:?}");
             for s in &curve.segments {
                 let distance = (s.end() - center).length();
-                assert!((distance - half * 2f64.sqrt()).abs() < 0.8, "{degrees}°");
+                assert!(
+                    (distance - half * 2f64.sqrt()).abs() < 0.8,
+                    "{degrees}° {distance} {curve:?}"
+                );
             }
         }
     }

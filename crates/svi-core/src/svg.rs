@@ -33,6 +33,16 @@ pub fn write(
     let same_style =
         |a: &Shape, b: &Shape| a.depth == b.depth && options.group_by_color && a.color == b.color;
     let shapes = layers.shapes();
+    // Un confine scritto due volte deve avere la stessa forma in entrambe.
+    let mut shared = vec![false; topology.chains.len()];
+    let mut seen = shared.clone();
+    for index in shapes.iter().flat_map(|s| &s.loops) {
+        for step in &topology.loops[*index].steps {
+            let chain = step.chain as usize;
+            shared[chain] |= seen[chain];
+            seen[chain] = true;
+        }
+    }
     let mut depth = None;
     for group in shapes.chunk_by(same_style) {
         if depth != Some(group[0].depth) {
@@ -55,10 +65,25 @@ pub fn write(
             let _ = writeln!(out, "<g {style}>");
         }
         for shape in group {
-            out.push_str("<path ");
-            if group.len() == 1 {
-                let _ = write!(out, "{style} ");
+            let native = match shape.loops[..] {
+                [index] => match topology.loops[index].steps[..] {
+                    [step] if !shared[step.chain as usize] => {
+                        format.element(&forward[step.chain as usize])
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            let attributes = if group.len() == 1 {
+                format!("{style} ")
+            } else {
+                String::new()
+            };
+            if let Some((name, geometry)) = native {
+                let _ = writeln!(out, "<{name} {attributes}{geometry}/>");
+                continue;
             }
+            let _ = write!(out, "<path {attributes}");
             out.push_str("d=\"");
             for &index in &shape.loops {
                 for (i, step) in topology.loops[index].steps.iter().enumerate() {
@@ -258,6 +283,17 @@ impl Format {
                 .map(|s| match *s {
                     Segment::Line(p) => Segment::Line(r(p)),
                     Segment::Cubic(a, b, p) => Segment::Cubic(r(a), r(b), r(p)),
+                    Segment::Arc {
+                        radii,
+                        angle,
+                        clockwise,
+                        end,
+                    } => Segment::Arc {
+                        radii: r(radii),
+                        angle,
+                        clockwise,
+                        end: r(end),
+                    },
                 })
                 .collect(),
         }
@@ -268,7 +304,94 @@ impl Format {
             match *segment {
                 Segment::Line(p) => self.command(out, 'L', &[p]),
                 Segment::Cubic(a, b, p) => self.command(out, 'C', &[a, b, p]),
+                Segment::Arc {
+                    radii,
+                    angle,
+                    clockwise,
+                    end,
+                } => {
+                    out.push('A');
+                    let sweep = f64::from(u8::from(clockwise));
+                    self.numbers(out, &[radii.x, radii.y, angle, 0.0, sweep, end.x, end.y]);
+                }
             }
+        }
+    }
+
+    /// Elemento SVG equivalente a una curva chiusa, con i suoi attributi.
+    fn element(&self, curve: &Curve) -> Option<(&'static str, String)> {
+        let mut xs = vec![curve.start.x];
+        let mut ys = vec![curve.start.y];
+        let mut lines = 0;
+        let mut arcs = 0;
+        let mut turned = 0.0;
+        let mut radii = Point::default();
+        let mut from = curve.start;
+        for segment in &curve.segments {
+            let to = segment.end();
+            match *segment {
+                Segment::Line(_) if from.x == to.x || from.y == to.y => lines += 1,
+                Segment::Arc {
+                    radii: r, angle, ..
+                } => {
+                    arcs += 1;
+                    radii = r;
+                    turned = angle;
+                }
+                _ => return None,
+            }
+            xs.push(to.x);
+            ys.push(to.y);
+            from = to;
+        }
+        let range = |values: &[f64]| {
+            let low = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            (low, high)
+        };
+        let ((left, right), (top, bottom)) = (range(&xs), range(&ys));
+        let mut out = String::new();
+        let mut attribute = |name: &str, value: f64| {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            let _ = write!(out, "{name}=\"{}\"", self.number(value));
+        };
+        match (lines, arcs) {
+            (0, 4) => {
+                // I quattro punti sono opposti a due a due rispetto al centro.
+                let opposite = curve.segments[1].end();
+                let center = (curve.start + opposite) * 0.5;
+                attribute("cx", center.x);
+                attribute("cy", center.y);
+                if radii.x == radii.y {
+                    attribute("r", radii.x);
+                    return Some(("circle", out));
+                }
+                attribute("rx", radii.x);
+                attribute("ry", radii.y);
+                if turned != 0.0 {
+                    let _ = write!(
+                        out,
+                        " transform=\"rotate({} {} {})\"",
+                        self.number(turned),
+                        self.number(center.x),
+                        self.number(center.y)
+                    );
+                }
+                Some(("ellipse", out))
+            }
+            (4, 0 | 4) if curve.segments.len() == 4 + arcs => {
+                attribute("x", left);
+                attribute("y", top);
+                attribute("width", right - left);
+                attribute("height", bottom - top);
+                if arcs > 0 {
+                    attribute("rx", radii.x);
+                }
+                Some(("rect", out))
+            }
+            _ => None,
         }
     }
 
@@ -276,18 +399,28 @@ impl Format {
     /// diversi sui due lati di un confine.
     fn command(&self, out: &mut String, letter: char, points: &[Point]) {
         out.push(letter);
-        for (i, value) in points.iter().flat_map(|p| [p.x, p.y]).enumerate() {
-            let mut text = format!("{value:.*}", self.digits);
-            if text.contains('.') {
-                text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
-            }
-            if text == "-0" {
-                text = "0".to_owned();
-            }
+        let values: Vec<f64> = points.iter().flat_map(|p| [p.x, p.y]).collect();
+        self.numbers(out, &values);
+    }
+
+    fn numbers(&self, out: &mut String, values: &[f64]) {
+        for (i, value) in values.iter().enumerate() {
+            let text = self.number(*value);
             if i > 0 && !text.starts_with('-') {
                 out.push(' ');
             }
             out.push_str(&text);
         }
+    }
+
+    fn number(&self, value: f64) -> String {
+        let mut text = format!("{value:.*}", self.digits);
+        if text.contains('.') {
+            text.truncate(text.trim_end_matches('0').trim_end_matches('.').len());
+        }
+        if text == "-0" {
+            text = "0".to_owned();
+        }
+        text
     }
 }

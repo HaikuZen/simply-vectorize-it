@@ -22,7 +22,7 @@ I primi cinque, più il benchmark ridotto, sono gli stessi controlli della CI.
 ## Struttura
 
 - `svi-core`: algoritmi puri. Nessun I/O, nessuna dipendenza dal browser, deve compilare in WASM.
-  Passaggi: `mixture` (pixel di anti-aliasing) → `palette` → `regions` → `topology` → `edge` (posizione sub-pixel) → `fit` → `svg`. Con artefatti JPEG (`denoise::estimate` > 0) `denoise` sostituisce `mixture` e `merge` fonde le regioni spurie; le immagini pulite non passano mai di lì, quindi `netto` e `aa` non devono cambiare. Ogni confine è una sola catena, adattata e arrotondata una volta e usata nei due versi: non adattare mai i due lati separatamente.
+  Passaggi: `mixture` (pixel di anti-aliasing) → `palette` → `regions` → `topology` → `edge` (posizione sub-pixel) → `fit` → `svg`. In `fit`, `primitive` prova prima cerchio, ellisse e rettangolo arrotondato sui contorni chiusi; altrimenti `best_breaks` sceglie insieme spigoli e curve con la programmazione dinamica. Con artefatti JPEG (`denoise::estimate` > 0) `denoise` sostituisce `mixture` e `merge` fonde le regioni spurie; le immagini pulite non passano mai di lì, quindi `netto` e `aa` non devono cambiare. Ogni confine è una sola catena, adattata e arrotondata una volta e usata nei due versi: non adattare mai i due lati separatamente.
 - `svi-cli`: decodifica delle immagini ed elenco dei motori (`Engine`), usato anche da `svi-bench`.
 - `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
 - `svi-wasm`: solo binding su `svi-core`.

@@ -14,6 +14,7 @@ mod fit;
 mod merge;
 mod mixture;
 mod palette;
+mod primitive;
 mod regions;
 mod svg;
 mod topology;
@@ -292,23 +293,29 @@ mod tests {
         RgbaImage::new(width, height, data, &Limits::default()).unwrap()
     }
 
+    fn shapes(svg: &str) -> usize {
+        ["<path", "<rect", "<circle", "<ellipse"]
+            .into_iter()
+            .map(|name| svg.matches(name).count())
+            .sum()
+    }
+
     const WHITE: [u8; 4] = [255; 4];
     const RED: [u8; 4] = [255, 0, 0, 255];
 
     #[test]
-    fn a_square_is_two_paths() {
+    fn a_square_is_two_rectangles() {
         let square = image(40, 40, |x, y| {
             let inside = (10..30).contains(&x) && (10..30).contains(&y);
             if inside { RED } else { WHITE }
         });
         let svg = vectorize(&square, &Options::default()).unwrap();
-        assert_eq!(svg.matches("<path").count(), 2);
+        assert_eq!(shapes(&svg), 2);
         // Il quadrato è esatto e lo sfondo non ha il foro.
-        assert_eq!(svg.matches('Z').count(), 2);
-        assert!(svg.contains("fill=\"#ff0000\""));
-        for corner in ["10 10", "30 10", "30 30", "10 30"] {
-            assert!(svg.contains(corner), "{svg}");
-        }
+        assert!(
+            svg.contains(r##"<rect fill="#ff0000" x="10" y="10" width="20" height="20"/>"##),
+            "{svg}"
+        );
         assert_eq!(svg, vectorize(&square, &Options::default()).unwrap());
     }
 
@@ -347,7 +354,7 @@ mod tests {
         };
         let svg = vectorize(&dots, &options).unwrap();
         assert_eq!(svg.matches("#ff0000").count(), 1);
-        assert_eq!(svg.matches("<path").count(), 17);
+        assert_eq!(shapes(&svg), 17);
     }
 
     #[test]
@@ -357,7 +364,7 @@ mod tests {
             if inside { [0; 4] } else { RED }
         });
         let svg = vectorize(&ring, &Options::default()).unwrap();
-        assert_eq!(svg.matches("<path").count(), 1);
+        assert_eq!(shapes(&svg), 1);
         assert_eq!(svg.matches('Z').count(), 2);
     }
 
@@ -387,7 +394,7 @@ mod tests {
         });
         vectorize(&noise, &Options::default()).unwrap();
         let empty = vectorize(&image(5, 5, |_, _| [0; 4]), &Options::default()).unwrap();
-        assert!(!empty.contains("<path"));
+        assert_eq!(shapes(&empty), 0);
     }
 
     #[test]
@@ -427,18 +434,90 @@ mod tests {
             [255, v, v, 255]
         });
         let svg = vectorize(&smooth, &Options::default()).unwrap();
-        assert_eq!(svg.matches("<path").count(), 2, "{svg}");
-        let path = svg.lines().find(|l| l.contains("#ff0000")).unwrap();
-        let data = path.split(" d=\"").nth(1).unwrap();
-        let numbers: Vec<f64> = data
-            .split(|c: char| !c.is_ascii_digit() && c != '.')
-            .filter_map(|n| n.parse().ok())
-            .collect();
-        assert_eq!(numbers.len(), 10, "{path}");
-        for p in numbers.chunks(2) {
-            assert!((p[0] - x0).abs().min((p[0] - x1).abs()) < 0.05, "{path}");
-            assert!((p[1] - y0).abs().min((p[1] - y1).abs()) < 0.05, "{path}");
+        assert_eq!(shapes(&svg), 2, "{svg}");
+        let expected = [x0, y0, x1 - x0, y1 - y0];
+        let found = attributes(&svg, "rect", "#ff0000", ["x", "y", "width", "height"]);
+        for (a, b) in found.into_iter().zip(expected) {
+            assert!((a - b).abs() < 0.05, "{svg}");
         }
+    }
+
+    /// Attributi numerici dell'elemento con un certo nome e colore.
+    fn attributes<const N: usize>(
+        svg: &str,
+        name: &str,
+        color: &str,
+        wanted: [&str; N],
+    ) -> [f64; N] {
+        let start = format!("<{name} fill=\"{color}\"");
+        let line = svg.lines().find(|l| l.starts_with(&start)).expect(svg);
+        wanted.map(|key| {
+            let (_, rest) = line.split_once(&format!(" {key}=\"")).expect(line);
+            rest.split('"').next().unwrap().parse().unwrap()
+        })
+    }
+
+    /// Forma rossa su bianco, con la copertura calcolata su 16×16 campioni.
+    fn smooth(side: u32, under: [u8; 4], inside: impl Fn(f64, f64) -> bool) -> RgbaImage {
+        image(side, side, |x, y| {
+            let hits = (0..256)
+                .filter(|i| {
+                    let (u, v) = (f64::from(i % 16) + 0.5, f64::from(i / 16) + 0.5);
+                    inside(f64::from(x) + u / 16.0, f64::from(y) + v / 16.0)
+                })
+                .count() as u32;
+            if under[3] == 0 {
+                return [255, 0, 0, (hits * 255 / 256) as u8];
+            }
+            let v = (255 * (256 - hits) / 256) as u8;
+            [255, v, v, 255]
+        })
+    }
+
+    #[test]
+    fn primitives_become_native_elements() {
+        let options = Options::default();
+        let disk = smooth(60, WHITE, |x, y| (x - 30.4).hypot(y - 28.7) < 20.3);
+        let svg = vectorize(&disk, &options).unwrap();
+        let found = attributes(&svg, "circle", "#ff0000", ["cx", "cy", "r"]);
+        for (a, b) in found.into_iter().zip([30.4, 28.7, 20.3]) {
+            assert!((a - b).abs() < 0.06, "{svg}");
+        }
+
+        let (sin, cos) = 0.5f64.sin_cos();
+        let tilted = smooth(60, WHITE, |x, y| {
+            let (x, y) = (x - 30.0, y - 30.0);
+            ((x * cos + y * sin) / 24.0).hypot((y * cos - x * sin) / 11.0) < 1.0
+        });
+        let svg = vectorize(&tilted, &options).unwrap();
+        let found = attributes(&svg, "ellipse", "#ff0000", ["cx", "cy", "rx", "ry"]);
+        for (a, b) in found.into_iter().zip([30.0, 30.0, 24.0, 11.0]) {
+            assert!((a - b).abs() < 0.06, "{svg}");
+        }
+        assert!(svg.contains("rotate(28."), "{svg}");
+
+        let soft = smooth(60, WHITE, |x, y| {
+            let (dx, dy) = ((x - 30.0).abs() - 14.0, (y - 30.0).abs() - 6.0);
+            dx.max(0.0).hypot(dy.max(0.0)) < 8.0
+        });
+        let svg = vectorize(&soft, &options).unwrap();
+        let found = attributes(&svg, "rect", "#ff0000", ["x", "y", "width", "height", "rx"]);
+        for (a, b) in found.into_iter().zip([8.0, 16.0, 44.0, 28.0, 8.0]) {
+            assert!((a - b).abs() < 0.15, "{svg}");
+        }
+    }
+
+    #[test]
+    fn a_boundary_written_twice_has_one_shape() {
+        // Un anello trasparente attorno a un disco: il cerchio interno è scritto
+        // come foro, quindi con archi, e l'esterno insieme a lui.
+        let ring = smooth(60, [0; 4], |x, y| {
+            let distance = (x - 30.0).hypot(y - 30.0);
+            (12.0..24.0).contains(&distance)
+        });
+        let svg = vectorize(&ring, &Options::default()).unwrap();
+        assert_eq!(shapes(&svg), 1, "{svg}");
+        assert_eq!(svg.matches('A').count(), 8, "{svg}");
     }
 
     #[test]
@@ -461,7 +540,7 @@ mod tests {
             ]
         });
         let svg = vectorize(&noisy, &Options::default()).unwrap();
-        assert_eq!(svg.matches("<path").count(), 2, "{svg}");
+        assert_eq!(shapes(&svg), 2, "{svg}");
         assert!(svg.contains("#ffffff") && svg.contains("#c81e28"), "{svg}");
     }
 }

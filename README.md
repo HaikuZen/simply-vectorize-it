@@ -61,7 +61,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M0** Workspace, CI, corpus, benchmark e linea di base con VTracer
 - [x] **M1** Pipeline completa su immagini piatte senza anti-aliasing, con confini condivisi tra regioni
 - [x] **M2** Anti-aliasing e contorni sub-pixel
-- [ ] **M3** Angoli, fitting ottimale e primitive
+- [x] **M3** Angoli, fitting ottimale e primitive
 - [ ] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
 - [x] **M5** Robustezza JPEG e bassa risoluzione
 - [ ] **M6** Editor della segmentazione: unione regioni e modifica della palette
