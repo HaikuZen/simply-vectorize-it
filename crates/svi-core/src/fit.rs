@@ -344,6 +344,20 @@ fn end_line(samples: &Samples, at_start: bool) -> Option<Line> {
         points
     };
     let n = points.len();
+    let at = |i: usize| points[if at_start { i } else { n - 1 - i }];
+    if skip == 0 {
+        // Un lato esatto seguito da una vera svolta finisce lì: oltre lo
+        // spigolo la retta si inclinerebbe. Un gradino invece non basta.
+        for m in 4..=12.min(n.saturating_sub(3)) {
+            let side = fit_line((0..m).map(at))?;
+            if side.error > 1e-9 {
+                break;
+            }
+            if (at(m + 2) - side.origin).cross(side.direction).abs() > 2.0 {
+                return Some(side);
+            }
+        }
+    }
     (3..=12.min(n))
         .rev()
         .filter_map(|m| {
@@ -549,6 +563,14 @@ const CUBIC_COST: f64 = 1.2;
 const CORNER_COST: f64 = 0.5;
 const ERROR_WEIGHT: f64 = 0.05;
 const MISFIT_COST: f64 = 1.0;
+/// Costo di una curva tirata attorno a uno spigolo certo: la retta e lo spigolo
+/// che farebbe risparmiare. Certo vuol dire che lo scarto dei lati è una
+/// piccola parte di quello ammesso.
+const SKIP_COST: f64 = LINE_COST + CORNER_COST;
+const EXACT: f64 = 0.01;
+/// Svolta minima di uno spigolo certo: su una curva a bordi netti si trovano
+/// tratti esatti a 45 gradi.
+const SHARP: f64 = 1.2;
 /// Seno dell'angolo entro cui una retta prosegue una curva.
 const SAME_DIRECTION: f64 = 0.05;
 /// Candidati per ogni parte della divisione ricorsiva. Con moltissime catene
@@ -585,10 +607,16 @@ fn best_breaks(samples: &Samples, ends: Option<[Point; 2]>) -> Vec<Break> {
                 [&all[0], &all[1]],
                 [&joints[0], &joints[1]],
                 false,
+                0.0,
                 2.0 * LINE_COST,
             );
             let hasty = samples.parts == 1 && n < 12;
-            if hasty || whole.is_some_and(|cost| cost <= 2.0 * LINE_COST) {
+            let enough = || {
+                whole.is_some_and(|cost| cost <= 2.0 * LINE_COST)
+                    && (straight(samples, [&all[0], &all[1]], [&joints[0], &joints[1]]).is_some()
+                        || !find_corners(samples).iter().any(|c| c.exact))
+            };
+            if hasty || enough() {
                 return all;
             }
             let inner = candidates(samples).into_iter();
@@ -625,6 +653,11 @@ fn shortest(samples: &Samples, all: &[Break]) -> (Vec<Break>, f64) {
     let mut best = vec![(f64::INFINITY, 0usize); all.len()];
     best[0].0 = 0.0;
     let joints: Vec<Joint> = all.iter().map(|b| b.joint(samples, None, None)).collect();
+    let exact: Vec<isize> = all
+        .iter()
+        .filter(|b| matches!(b.kind, Kind::Corner(c) if c.exact))
+        .map(|b| b.at)
+        .collect();
     for i in 0..last {
         let mut failures = 0;
         for j in i + 1..=last {
@@ -643,11 +676,14 @@ fn shortest(samples: &Samples, all: &[Break]) -> (Vec<Break>, f64) {
             let next = all[i..j]
                 .iter()
                 .all(|b| b.at == all[i].at || b.at == all[j].at);
+            let inside = all[i].at + 1..all[j].at;
+            let skipped = exact.iter().filter(|at| inside.contains(at)).count();
             match span_cost(
                 samples,
                 [&all[i], &all[j]],
                 [&joints[i], &joints[j]],
                 next,
+                skipped as f64 * SKIP_COST,
                 best[j].0 - best[i].0,
             ) {
                 Some(cost) => {
@@ -694,13 +730,15 @@ fn straight(samples: &Samples, [a, b]: [&Break; 2], [from, to]: [&Joint; 2]) -> 
     })
 }
 
-/// Costo di un tratto, o `None` se è fuori tolleranza. Oltre `useful` il valore
+/// Costo di un tratto, o `None` se è fuori tolleranza. `skipped` è quello degli
+/// spigoli certi che una curva scavalcherebbe. Oltre `useful` il valore
 /// esatto non serve.
 fn span_cost(
     samples: &Samples,
     [a, b]: [&Break; 2],
     [from, to]: [&Joint; 2],
     next: bool,
+    skipped: f64,
     useful: f64,
 ) -> Option<f64> {
     let unit = samples.noise.powi(2);
@@ -718,7 +756,7 @@ fn span_cost(
     let forced = full < 8 || next;
     let scale = full as f64 / points.len().max(1) as f64;
     let allowed = unit * points.len() as f64;
-    let affordable = ((useful - CUBIC_COST) / ERROR_WEIGHT * unit / scale).max(0.0);
+    let affordable = ((useful - CUBIC_COST - skipped) / ERROR_WEIGHT * unit / scale).max(0.0);
     let limit = if forced {
         affordable
     } else {
@@ -732,7 +770,8 @@ fn span_cost(
     } else {
         MISFIT_COST * if full < 8 { 1.0 } else { 3.0 }
     };
-    (accepted || forced).then_some(CUBIC_COST + penalty + ERROR_WEIGHT * error * scale / unit)
+    (accepted || forced)
+        .then_some(CUBIC_COST + skipped + penalty + ERROR_WEIGHT * error * scale / unit)
 }
 
 /// Possibili interruzioni, in ordine: gli spigoli plausibili e punti intermedi
@@ -789,7 +828,16 @@ fn candidates(samples: &Samples) -> Vec<Break> {
         }
         far
     });
+    let exact: Vec<isize> = out
+        .iter()
+        .filter(|b| matches!(b.kind, Kind::Corner(c) if c.exact))
+        .map(|b| b.at)
+        .collect();
     for at in extra {
+        // Uno spigolo certo non può essere un passaggio liscio.
+        if exact.contains(&at) {
+            continue;
+        }
         if !samples.closed && (at < 2 || at > n - 2) {
             continue;
         }
@@ -887,6 +935,9 @@ struct Corner {
     after: isize,
     before_arm: Line,
     after_arm: Line,
+    /// I due lati sono dritti senza alcun dubbio. Succede solo con i bordi
+    /// netti: un angolo sfumato è sempre smussato.
+    exact: bool,
 }
 
 impl Corner {
@@ -985,12 +1036,20 @@ fn find_corners(samples: &Samples) -> Vec<Corner> {
                     after,
                     before_arm: a,
                     after_arm: b,
+                    exact: samples.skip == 0
+                        && angle > SHARP
+                        && a.error.max(b.error) <= limit * EXACT,
                 };
                 found.push((gain, k, corner));
             }
         }
     }
-    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.after.cmp(&b.2.after)));
+    found.sort_by(|a, b| {
+        let exact = b.2.exact.cmp(&a.2.exact);
+        exact
+            .then(b.0.total_cmp(&a.0))
+            .then(a.2.after.cmp(&b.2.after))
+    });
     // Basta confrontarsi con gli spigoli già scelti più vicini sui due lati.
     let mut kept: BTreeMap<isize, Corner> = BTreeMap::new();
     for (_, k, corner) in found {

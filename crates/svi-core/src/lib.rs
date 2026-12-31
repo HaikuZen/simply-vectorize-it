@@ -341,6 +341,25 @@ mod tests {
     }
 
     #[test]
+    fn small_touching_rectangles_keep_their_corners() {
+        for (w, h) in (4..=24).flat_map(|w| [(w, 6), (w, 13), (w, 20), (w, 31)]) {
+            let picture = image(2 * w + 12, h + 12, |x, y| {
+                match (x.wrapping_sub(6) / w, (6..6 + h).contains(&y)) {
+                    (0, true) => RED,
+                    (1, true) => [0, 0, 255, 255],
+                    _ => WHITE,
+                }
+            });
+            let svg = vectorize(&picture, &Options::default()).unwrap();
+            assert!(!svg.contains('C'), "{w}×{h}: {svg}");
+            let (x, bottom) = (6 + w, 6 + h);
+            let left =
+                format!("fill=\"#ff0000\" d=\"M{x} {bottom}L{x} 6L6 6L6 {bottom}L{x} {bottom}Z");
+            assert!(svg.contains(&left), "{w}×{h}: {svg}");
+        }
+    }
+
+    #[test]
     fn seams_stay_exact_next_to_transparency() {
         let halves = |around: [u8; 4]| {
             let picture = image(120, 120, |x, y| match (x, y) {
