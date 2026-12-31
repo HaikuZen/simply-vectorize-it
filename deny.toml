@@ -1,0 +1,24 @@
+# Verifica di licenze, origini e vulnerabilità: `cargo deny check`.
+[graph]
+all-features = true
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Solo per generare i JPEG del corpus: `svi-bench` non viene distribuito.
+exceptions = [{ allow = ["IJG"], crate = "jpeg-encoder" }]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

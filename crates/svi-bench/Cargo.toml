@@ -1,0 +1,23 @@
+[package]
+name = "svi-bench"
+description = "Corpus, metriche e confronto tra motori"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+clap.workspace = true
+image.workspace = true
+jpeg-encoder.workspace = true
+resvg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+svi-cli.workspace = true
+svi-core.workspace = true

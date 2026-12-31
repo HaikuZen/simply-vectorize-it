@@ -1,0 +1,44 @@
+# Simply Vectorize It
+
+`README.md` è la specifica: pipeline, metriche, tappe e vincoli. Si lavora una tappa alla volta, senza anticipare la successiva.
+
+## Comandi
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release --target wasm32-unknown-unknown -p svi-core -p svi-wasm
+cargo deny check                                   # licenze e vulnerabilità
+
+cargo run --release -p svi-cli -- convert in.png out.svg
+cargo run --release -p svi-bench -- run --quick    # pochi secondi
+cargo run --release -p svi-bench -- run            # completo, circa un minuto
+cargo run --release -p svi-bench -- compare bench/baseline/results.json bench/out/results.json
+```
+
+I primi cinque, più il benchmark ridotto, sono gli stessi controlli della CI.
+
+## Struttura
+
+- `svi-core`: algoritmi puri. Nessun I/O, nessuna dipendenza dal browser, deve compilare in WASM.
+- `svi-cli`: decodifica delle immagini ed elenco dei motori (`Engine`), usato anche da `svi-bench`.
+- `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
+- `svi-wasm`: solo binding su `svi-core`.
+
+## Convenzioni
+
+- Identificatori in inglese; commenti, messaggi, documentazione e commit in italiano.
+- Un ingresso non valido produce un errore, mai un panic. Verificare i limiti prima di allocare.
+- Risultati deterministici: niente ordine di iterazione di `HashMap` né dipendenza dal numero di thread nell'output.
+- `unsafe` è vietato, tranne nell'allocatore di misura di `svi-bench`.
+- Nessuna affermazione sulla qualità senza i numeri del benchmark. Riportare anche i peggioramenti.
+- Prima di aggiungere una dipendenza verificarne la licenza; `deny.toml` elenca quelle ammesse.
+- Non copiare né tradurre codice da Potrace (GPL). VTracer e open-vectorizer sono solo riferimenti.
+
+## Linea di base e corpus
+
+- `bench/baseline/` si rigenera solo quando cambiano metriche, corpus o versione di VTracer, spiegando il motivo nel commit:
+  `cargo run --release -p svi-bench -- run --out bench/baseline`
+- Dopo una modifica al corpus sintetico: `cargo run --release -p svi-bench -- corpus --update`.
+- Le immagini in `bench/corpus/real/` non vanno ricompresse: il manifest ne contiene l'impronta.

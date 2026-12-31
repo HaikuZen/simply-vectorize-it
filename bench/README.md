@@ -1,0 +1,38 @@
+# Benchmark
+
+- `corpus/synthetic/`: 24 SVG originali. I raster non sono nel repository: si rigenerano e `hashes.json` ne verifica i pixel.
+- `corpus/real/`: immagini reali, senza SVG di riferimento.
+- `reference/`: SVG prodotti da motori esterni, aggiunti a mano.
+- `baseline/`: risultati di VTracer, da confrontare con ogni versione successiva.
+
+## Casi
+
+Ogni SVG diventa un'immagine quadrata di 48, 128, 256 e 512 px in quattro varianti: 24 × 4 × 4 = 384 casi.
+
+| Variante | Ingresso |
+| --- | --- |
+| `netto` | Senza anti-aliasing |
+| `aa` | Con anti-aliasing |
+| `jpeg85`, `jpeg50` | Con anti-aliasing, poi JPEG 4:2:0 a qualità 85 o 50 |
+
+Il riferimento è sempre l'SVG originale, mai l'ingresso degradato. JPEG non ha trasparenza, quindi in quelle varianti il riferimento sta su sfondo bianco. Per le immagini reali il riferimento è l'ingresso stesso.
+
+## Metriche
+
+- **ΔE**: CIEDE2000 tra riferimento e risultato, entrambi rasterizzati con anti-aliasing alla dimensione dell'ingresso. Con la trasparenza si misura su bianco e su nero. "Bordi" comprende i pixel entro un pixel da un salto di almeno 8/255; "piatte" tutti gli altri.
+- **SSIM**: sulla luminanza, finestra gaussiana 11×11 con σ 1,5.
+- **Contorni**: i disegni sono rasterizzati a 8 campioni per pixel senza anti-aliasing. Un contorno è un salto di almeno 8/255 tra campioni vicini. *Persi* misura dal riferimento al risultato, *spuri* dal risultato al riferimento. Tra parentesi la quota di contorno oltre 1 px.
+- **Nodi e tracciati**: contati sulla geometria normalizzata da usvg, con la stessa regola per tutti. Un cerchio vale 4 nodi, comunque sia scritto.
+- **Fessure**: area scoperta dove il riferimento è opaco, misurata a 4 campioni per pixel senza anti-aliasing. Rivela i buchi nella geometria.
+- **Trasparenza**: alfa mancante con l'anti-aliasing. È maggiore di zero anche senza fessure, quando due forme si toccano senza sovrapporsi: molti visualizzatori mostrano lì una linea sottile.
+- **Tempo e memoria**: mediana di più esecuzioni e picco dell'heap, un motore alla volta.
+
+## Limiti
+
+- La distanza dei contorni sottostima leggermente gli spostamenti: il report riporta la misura su spostamenti noti.
+- Le distanze sono limitate al 10% del lato. Un contorno perso del tutto pesa quindi di più nelle immagini grandi: guardare anche la quota oltre 1 px.
+- Un salto inferiore a 8/255 non conta come contorno, né nel riferimento né nel risultato.
+- Sulle immagini reali, riprodurre gli artefatti JPEG migliora ΔE e SSIM. Lì vanno letti insieme al numero di nodi.
+- Il corpus sintetico è geometrico e scritto per questo progetto: non rappresenta da solo i loghi reali.
+
+I JPEG del corpus sono prodotti con `jpeg-encoder`. This software is based in part on the work of the Independent JPEG Group.

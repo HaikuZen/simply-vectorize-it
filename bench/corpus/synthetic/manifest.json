@@ -1,0 +1,196 @@
+{
+  "immagini": [
+    {
+      "id": "cerchio",
+      "file": "primitive/cerchio.svg",
+      "categoria": "primitive",
+      "descrizione": "Cerchio fuori griglia",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "ellisse-ruotata",
+      "file": "primitive/ellisse-ruotata.svg",
+      "categoria": "primitive",
+      "descrizione": "Ellisse inclinata",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "rettangolo-arrotondato",
+      "file": "primitive/rettangolo-arrotondato.svg",
+      "categoria": "primitive",
+      "descrizione": "Rettangolo con angoli raccordati",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "stella",
+      "file": "angoli/stella.svg",
+      "categoria": "angoli",
+      "descrizione": "Stella a cinque punte",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "ingranaggio",
+      "file": "angoli/ingranaggio.svg",
+      "categoria": "angoli",
+      "descrizione": "Ruota dentata con foro",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "macchia",
+      "file": "curve/macchia.svg",
+      "categoria": "curve",
+      "descrizione": "Forma organica con cerchio interno",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "goccia",
+      "file": "curve/goccia.svg",
+      "categoria": "curve",
+      "descrizione": "Goccia con una cuspide",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "torta",
+      "file": "adiacenza/torta.svg",
+      "categoria": "adiacenza",
+      "descrizione": "Tre settori che si toccano al centro",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "mosaico",
+      "file": "adiacenza/mosaico.svg",
+      "categoria": "adiacenza",
+      "descrizione": "Regioni irregolari che coprono tutto il riquadro",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "onde",
+      "file": "adiacenza/onde.svg",
+      "categoria": "adiacenza",
+      "descrizione": "Fasce curve sovrapposte",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "anello",
+      "file": "fori/anello.svg",
+      "categoria": "fori",
+      "descrizione": "Corona circolare",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "bersaglio",
+      "file": "fori/bersaglio.svg",
+      "categoria": "fori",
+      "descrizione": "Cerchi concentrici",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "linee",
+      "file": "tratti/linee.svg",
+      "categoria": "tratti",
+      "descrizione": "Linee sottili, dritte e curve",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "foglia",
+      "file": "tratti/foglia.svg",
+      "categoria": "tratti",
+      "descrizione": "Contorno scuro con venature",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "monogramma",
+      "file": "lettere/monogramma.svg",
+      "categoria": "lettere",
+      "descrizione": "Lettere geometriche S V I",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "minuscole",
+      "file": "lettere/minuscole.svg",
+      "categoria": "lettere",
+      "descrizione": "Forme a, e, g con occhielli",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "toni-vicini",
+      "file": "contrasto/toni-vicini.svg",
+      "categoria": "contrasto",
+      "descrizione": "Forme poco distinte dallo sfondo",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "toni-scuri",
+      "file": "contrasto/toni-scuri.svg",
+      "categoria": "contrasto",
+      "descrizione": "Blu scuro e nero a contatto",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "icona",
+      "file": "trasparenza/icona.svg",
+      "categoria": "trasparenza",
+      "descrizione": "Icona su sfondo trasparente",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "vetri",
+      "file": "trasparenza/vetri.svg",
+      "categoria": "trasparenza",
+      "descrizione": "Dischi semitrasparenti sovrapposti",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "lineare",
+      "file": "sfumature/lineare.svg",
+      "categoria": "sfumature",
+      "descrizione": "Pulsante con sfumatura lineare",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "radiale",
+      "file": "sfumature/radiale.svg",
+      "categoria": "sfumature",
+      "descrizione": "Sfera con sfumatura radiale",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "scudo",
+      "file": "loghi/scudo.svg",
+      "categoria": "loghi",
+      "descrizione": "Scudo a più colori con stella",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "montagna",
+      "file": "loghi/montagna.svg",
+      "categoria": "loghi",
+      "descrizione": "Emblema con sole e montagne",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    }
+  ]
+}

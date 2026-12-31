@@ -1,0 +1,152 @@
+//! Corpus: sorgenti, varianti e immagini di ingresso.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use svi_core::{Limits, RgbaImage};
+
+use crate::Result;
+use crate::raster::Vector;
+
+pub const SIZES: [u32; 4] = [48, 128, 256, 512];
+
+/// Come viene prodotta l'immagine di ingresso a partire dall'SVG.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    /// Senza anti-aliasing.
+    Crisp,
+    /// Con anti-aliasing.
+    Smooth,
+    /// Con anti-aliasing, poi JPEG 4:2:0 alla qualità indicata.
+    Jpeg(u8),
+}
+
+impl Variant {
+    pub const ALL: [Self; 4] = [Self::Crisp, Self::Smooth, Self::Jpeg(85), Self::Jpeg(50)];
+
+    pub fn name(self) -> String {
+        match self {
+            Self::Crisp => "netto".to_owned(),
+            Self::Smooth => "aa".to_owned(),
+            Self::Jpeg(quality) => format!("jpeg{quality}"),
+        }
+    }
+
+    /// JPEG non ha trasparenza: ingresso e riferimento stanno su bianco.
+    pub fn on_white(self) -> bool {
+        matches!(self, Self::Jpeg(_))
+    }
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    immagini: Vec<Entry>,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct Entry {
+    pub id: String,
+    pub file: String,
+    pub categoria: String,
+    pub sha256: Option<String>,
+}
+
+fn manifest(dir: &Path) -> Result<Vec<Entry>> {
+    let path = dir.join("manifest.json");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let manifest: Manifest =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(manifest.immagini)
+}
+
+pub struct Drawing {
+    pub entry: Entry,
+    pub vector: Vector,
+}
+
+impl Drawing {
+    pub fn input(&self, size: u32, variant: Variant) -> Result<RgbaImage> {
+        let side = size as usize;
+        let raster =
+            self.vector
+                .render(side, side, variant != Variant::Crisp, variant.on_white())?;
+        if let Variant::Jpeg(quality) = variant {
+            let rgb: Vec<u8> = raster.over(255).into_iter().flatten().collect();
+            let mut bytes = Vec::new();
+            let mut encoder = Encoder::new(&mut bytes, quality);
+            encoder.set_sampling_factor(SamplingFactor::F_2_2);
+            let side = u16::try_from(size)?;
+            encoder.encode(&rgb, side, side, ColorType::Rgb)?;
+            return Ok(svi_cli::decode(&bytes, &Limits::default())?);
+        }
+        Ok(RgbaImage::new(
+            size,
+            size,
+            raster.to_straight(),
+            &Limits::default(),
+        )?)
+    }
+}
+
+pub fn synthetic(root: &Path) -> Result<Vec<Drawing>> {
+    let dir = root.join("corpus/synthetic");
+    manifest(&dir)?
+        .into_iter()
+        .map(|entry| {
+            let svg = fs::read_to_string(dir.join(&entry.file))
+                .map_err(|e| format!("{}: {e}", entry.file))?;
+            let vector = Vector::parse(&svg).map_err(|e| format!("{}: {e}", entry.file))?;
+            Ok(Drawing { entry, vector })
+        })
+        .collect()
+}
+
+/// Immagini reali. L'impronta del file deve corrispondere al manifest.
+pub fn real(root: &Path) -> Result<Vec<(Entry, RgbaImage)>> {
+    let dir = root.join("corpus/real");
+    manifest(&dir)?
+        .into_iter()
+        .map(|entry| {
+            let bytes =
+                fs::read(dir.join(&entry.file)).map_err(|e| format!("{}: {e}", entry.file))?;
+            if entry.sha256.as_deref() != Some(&hex_digest(&bytes)) {
+                return Err(format!("{}: impronta diversa dal manifest", entry.file).into());
+            }
+            let image = svi_cli::decode(&bytes, &Limits::default())
+                .map_err(|e| format!("{}: {e}", entry.file))?;
+            Ok((entry, image))
+        })
+        .collect()
+}
+
+pub fn case_id(image: &str, size: u32, variant: Variant) -> String {
+    format!("{image}@{size}-{}", variant.name())
+}
+
+fn hex_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Impronte dei pixel di ingresso di ogni caso sintetico.
+pub fn hashes(drawings: &[Drawing]) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    for drawing in drawings {
+        for size in SIZES {
+            for variant in Variant::ALL {
+                let image = drawing.input(size, variant)?;
+                out.insert(
+                    case_id(&drawing.entry.id, size, variant),
+                    hex_digest(image.pixels()),
+                );
+            }
+        }
+    }
+    Ok(out)
+}

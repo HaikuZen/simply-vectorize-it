@@ -75,3 +75,16 @@ Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 - Limiti espliciti su dimensioni e memoria; un file malformato produce un errore, non un panic.
 - L'SVG generato non contiene script né riferimenti esterni.
 - Licenza di ogni dipendenza verificata prima dell'adozione. Potrace è GPL: non copiarne né tradurne il codice senza una scelta esplicita sulla licenza del progetto.
+
+## Uso
+
+```sh
+cargo run --release -p svi-cli -- convert logo.png logo.svg
+cargo run --release -p svi-bench -- run
+```
+
+Per ora `svi convert` usa VTracer: il motore del progetto arriva da M1. Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
+
+## Licenza
+
+A scelta [MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE). Salvo indicazione contraria, ogni contributo è rilasciato con la stessa doppia licenza.

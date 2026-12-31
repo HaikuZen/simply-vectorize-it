@@ -1,0 +1,292 @@
+//! Report in Markdown e confronto tra esecuzioni.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+use crate::Result;
+use crate::corpus::{SIZES, Variant};
+use crate::metrics::{contour, mean, percentile};
+use crate::run::{CaseResult, Quality};
+
+const HEADER: &str = "| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |\n| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |\n";
+
+fn average<'a>(
+    cases: impl Iterator<Item = &'a CaseResult>,
+    f: impl Fn(&Quality) -> Option<f64>,
+) -> Option<f64> {
+    let values: Vec<f64> = cases.filter_map(|c| f(c.quality.as_ref()?)).collect();
+    mean(&values)
+}
+
+fn number(value: Option<f64>, digits: usize) -> String {
+    value.map_or_else(
+        || "–".to_owned(),
+        |v| format!("{v:.digits$}").replace('.', ","),
+    )
+}
+
+fn percent(value: Option<f64>) -> String {
+    value.map_or_else(String::new, |v| {
+        format!(" ({}%)", number(Some(v * 100.0), 1))
+    })
+}
+
+fn row(out: &mut String, label: &str, cases: &[&CaseResult]) {
+    let avg = |f: fn(&Quality) -> Option<f64>| average(cases.iter().copied(), f);
+    let _ = writeln!(
+        out,
+        "| {label} | {} | {} | {} | {} | {} | {} | {}{} | {}{} | {} | {} | {} | {} |",
+        cases.iter().filter(|c| c.quality.is_some()).count(),
+        number(avg(|q| Some(q.delta_e_mean)), 2),
+        number(avg(|q| Some(q.delta_e_p95)), 2),
+        number(avg(|q| q.delta_e_edge), 2),
+        number(avg(|q| q.delta_e_flat), 2),
+        number(avg(|q| q.ssim), 4),
+        number(avg(|q| q.missing_mean), 3),
+        percent(avg(|q| q.missing_share)),
+        number(avg(|q| q.spurious_mean), 3),
+        percent(avg(|q| q.spurious_share)),
+        number(avg(|q| Some(q.nodes)), 0),
+        number(avg(|q| Some(q.paths)), 0),
+        number(avg(|q| q.gap_area), 1),
+        number(avg(|q| q.seam_alpha), 1),
+    );
+}
+
+fn table(out: &mut String, groups: &[(String, Vec<&CaseResult>)]) {
+    out.push_str(HEADER);
+    for (label, cases) in groups.iter().filter(|(_, cases)| !cases.is_empty()) {
+        row(out, label, cases);
+    }
+    out.push('\n');
+}
+
+pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<String> {
+    let engines: BTreeSet<&str> = results.iter().map(|r| r.engine.as_str()).collect();
+    let (synthetic, real): (Vec<&CaseResult>, Vec<&CaseResult>) =
+        results.iter().partition(|r| r.size.is_some());
+    let cases: BTreeSet<&str> = synthetic.iter().map(|r| r.case.as_str()).collect();
+    let mut out = String::from("# Benchmark di vettorizzazione\n\n");
+    let _ = writeln!(
+        out,
+        "- Modalità: {}\n- Casi sintetici: {}\n- Motori: {}\n- Tempo: mediana di {repeats} esecuzioni, un motore alla volta\n\nSalvo indicazione contraria i valori sono medie sui casi. Più basso è meglio, tranne SSIM. Le definizioni sono in `bench/README.md`.\n",
+        if quick { "ridotta" } else { "completa" },
+        cases.len(),
+        engines.iter().copied().collect::<Vec<_>>().join(", "),
+    );
+
+    let failures: Vec<_> = results.iter().filter(|r| r.error.is_some()).collect();
+    if !failures.is_empty() {
+        let _ = writeln!(out, "## Conversioni fallite\n\nEscluse dalle medie.\n");
+        for r in failures {
+            let error = r.error.as_deref().unwrap_or_default();
+            let _ = writeln!(out, "- {} · {}: {error}", r.engine, r.case);
+        }
+        out.push('\n');
+    }
+
+    out.push_str("## Insieme sintetico\n\n");
+    let of = |engine: &str| -> Vec<&CaseResult> {
+        let cases = synthetic.iter().copied();
+        cases.filter(|r| r.engine == engine).collect()
+    };
+    let overall: Vec<_> = engines.iter().map(|e| ((*e).to_owned(), of(e))).collect();
+    table(&mut out, &overall);
+    if let Some(engine) = engines.first() {
+        let nodes = average(of(engine).into_iter(), |q| q.reference_nodes);
+        let _ = writeln!(
+            out,
+            "Gli SVG originali hanno in media {} nodi.\n",
+            number(nodes, 0)
+        );
+    }
+
+    let categories: BTreeSet<&str> = synthetic.iter().map(|r| r.category.as_str()).collect();
+    for engine in &engines {
+        let _ = writeln!(out, "### {engine}\n\nPer variante di ingresso:\n");
+        let groups: Vec<_> = Variant::ALL
+            .iter()
+            .map(|v| {
+                let name = v.name();
+                let cases = of(engine)
+                    .into_iter()
+                    .filter(|r| r.variant == name)
+                    .collect();
+                (name, cases)
+            })
+            .collect();
+        table(&mut out, &groups);
+        out.push_str("Per dimensione:\n\n");
+        let groups: Vec<_> = SIZES
+            .iter()
+            .map(|&s| {
+                (
+                    format!("{s} px"),
+                    of(engine)
+                        .into_iter()
+                        .filter(|r| r.size == Some(s))
+                        .collect(),
+                )
+            })
+            .collect();
+        table(&mut out, &groups);
+        out.push_str("Per categoria:\n\n");
+        let groups: Vec<_> = categories
+            .iter()
+            .map(|c| {
+                (
+                    (*c).to_owned(),
+                    of(engine)
+                        .into_iter()
+                        .filter(|r| r.category == *c)
+                        .collect(),
+                )
+            })
+            .collect();
+        table(&mut out, &groups);
+        worst(&mut out, of(engine));
+    }
+
+    if !real.is_empty() {
+        out.push_str("## Immagini reali\n\nManca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono all'immagine di ingresso, artefatti JPEG compresi.\n\n");
+        let groups: Vec<_> = real
+            .iter()
+            .map(|r| (format!("{} · {}", r.image, r.engine), vec![*r]))
+            .collect();
+        table(&mut out, &groups);
+    }
+
+    resources(&mut out, results, &engines);
+    paired(&mut out, results, &engines);
+    precision(&mut out)?;
+    Ok(out)
+}
+
+fn worst(out: &mut String, mut cases: Vec<&CaseResult>) {
+    let key = |r: &CaseResult| r.quality.as_ref().map_or(0.0, |q| q.delta_e_mean);
+    cases.retain(|r| r.quality.is_some());
+    cases.sort_by(|a, b| key(b).total_cmp(&key(a)));
+    cases.truncate(5);
+    if cases.is_empty() {
+        return;
+    }
+    out.push_str("Casi peggiori per ΔE medio:\n\n");
+    let groups: Vec<_> = cases
+        .into_iter()
+        .map(|r| (r.case.clone(), vec![r]))
+        .collect();
+    table(out, &groups);
+}
+
+fn resources(out: &mut String, results: &[CaseResult], engines: &BTreeSet<&str>) {
+    out.push_str("## Tempo e memoria\n\nDipendono dalla macchina: confrontare solo valori della stessa esecuzione.\n\n| Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |\n| --- | --- | --: | --: | --: |\n");
+    for engine in engines {
+        for size in SIZES.iter().map(|&s| Some(s)).chain([None]) {
+            let cases = || {
+                results
+                    .iter()
+                    .filter(move |r| r.engine == *engine && r.size == size)
+            };
+            let mut times: Vec<f64> = cases().filter_map(|r| r.time_ms).collect();
+            if times.is_empty() {
+                continue;
+            }
+            let label = size.map_or("reali".to_owned(), |s| format!("{s} px"));
+            let _ = writeln!(
+                out,
+                "| {engine} | {label} | {} | {} | {} |",
+                number(percentile(&mut times, 0.5), 1),
+                number(percentile(&mut times, 1.0), 1),
+                number(cases().filter_map(|r| r.peak_mib).reduce(f64::max), 1),
+            );
+        }
+    }
+    out.push('\n');
+}
+
+/// I motori esterni coprono di solito pochi casi: si confrontano solo quelli.
+fn paired(out: &mut String, results: &[CaseResult], engines: &BTreeSet<&str>) {
+    let external: Vec<&str> = engines
+        .iter()
+        .copied()
+        .filter(|e| !svi_cli::Engine::ALL.iter().any(|known| known.name() == *e))
+        .collect();
+    for name in external {
+        let covered: BTreeSet<&str> = results
+            .iter()
+            .filter(|r| r.engine == name && r.quality.is_some())
+            .map(|r| r.case.as_str())
+            .collect();
+        let _ = writeln!(
+            out,
+            "## Confronto con {name}\n\nSolo i casi disponibili per {name}.\n"
+        );
+        let groups: Vec<_> = engines
+            .iter()
+            .map(|e| {
+                let cases = results
+                    .iter()
+                    .filter(|r| r.engine == *e && covered.contains(r.case.as_str()))
+                    .collect();
+                ((*e).to_owned(), cases)
+            })
+            .collect();
+        table(out, &groups);
+    }
+}
+
+fn precision(out: &mut String) -> Result<()> {
+    out.push_str("## Precisione della distanza dei contorni\n\nCerchio di raggio 45,2 px traslato di una quantità nota, confrontato con sé stesso.\n\n| Traslazione, px | Distanza media attesa | Misurata |\n| --: | --: | --: |\n");
+    for c in contour::calibrate()? {
+        let _ = writeln!(
+            out,
+            "| {} | {} | {} |",
+            number(Some(c.shift), 2),
+            number(Some(c.expected), 3),
+            number(Some(c.measured), 3)
+        );
+    }
+    Ok(())
+}
+
+/// Differenze di qualità oltre la tolleranza relativa, sui casi in comune.
+/// Tempo e memoria sono ignorati. È un errore se non ci sono casi in comune.
+pub fn differences(
+    baseline: &[CaseResult],
+    current: &[CaseResult],
+    tolerance: f64,
+) -> Result<Vec<String>> {
+    let index: BTreeMap<_, _> = baseline.iter().map(|r| ((&r.engine, &r.case), r)).collect();
+    let mut common = 0;
+    let mut out = Vec::new();
+    for new in current {
+        let Some(old) = index.get(&(&new.engine, &new.case)) else {
+            continue;
+        };
+        common += 1;
+        let label = format!("{} · {}", new.engine, new.case);
+        match (&old.quality, &new.quality) {
+            (Some(old), Some(new)) => {
+                for ((name, a), (_, b)) in old.fields().into_iter().zip(new.fields()) {
+                    let same = match (a, b) {
+                        (Some(a), Some(b)) => (a - b).abs() <= tolerance * a.abs().max(0.1),
+                        (a, b) => a == b,
+                    };
+                    if !same {
+                        out.push(format!(
+                            "{label}: {name} {} → {}",
+                            number(a, 4),
+                            number(b, 4)
+                        ));
+                    }
+                }
+            }
+            (None, None) => {}
+            _ => out.push(format!("{label}: cambia l'esito della conversione")),
+        }
+    }
+    if common == 0 {
+        return Err("nessun caso in comune con la linea di base".into());
+    }
+    Ok(out)
+}
