@@ -1,0 +1,51 @@
+# Simply Vectorize It
+
+`README.md` è la specifica: pipeline, metriche, tappe e vincoli. Si lavora una tappa alla volta, senza anticipare la successiva.
+
+## Comandi
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --release --target wasm32-unknown-unknown -p svi-core -p svi-wasm
+cargo deny check                                   # licenze e vulnerabilità
+
+cd web && npm ci && npm run build                  # serve wasm-bindgen-cli, versione in Cargo.lock
+npm run check && npm test && npm run e2e           # tipi, unità, Chromium (dopo build)
+npm run dev                                        # http://127.0.0.1:8000/
+
+cargo run --release -p svi-cli -- convert in.png out.svg
+cargo run --release -p svi-bench -- run --quick    # pochi secondi
+cargo run --release -p svi-bench -- run            # completo, circa un minuto
+cargo run --release -p svi-bench -- compare bench/baseline/results.json bench/out/results.json
+```
+
+I controlli Rust e web, più il benchmark ridotto, sono gli stessi controlli della CI.
+
+## Struttura
+
+- `svi-core`: algoritmi puri. Nessun I/O, nessuna dipendenza dal browser, deve compilare in WASM.
+  Passaggi: `mixture` (pixel di anti-aliasing) → `palette` → `regions` → `topology` → `edge` (posizione sub-pixel) → `fit` → `svg`. In `fit`, `primitive` prova prima cerchio, ellisse e rettangolo arrotondato sui contorni chiusi; altrimenti `best_breaks` sceglie insieme spigoli e curve con la programmazione dinamica. Con artefatti JPEG (`denoise::estimate` > 0) `denoise` sostituisce `mixture` e `merge` fonde le regioni spurie; le immagini pulite non passano mai di lì, quindi `netto` e `aa` non devono cambiare. Ogni confine è una sola catena, adattata e arrotondata una volta e usata nei due versi: non adattare mai i due lati separatamente.
+- `svi-decode`: decodifica dei file, usata da riga di comando, benchmark e browser. Non usare la decodifica del browser: darebbe pixel diversi.
+- `svi-cli`: elenco dei motori (`Engine`), usato anche da `svi-bench`.
+- `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
+- `svi-wasm`: solo binding su `svi-decode` e `svi-core`.
+- `web`: TypeScript senza framework. `main` (pagina) → `converter` (ciclo di vita del worker) → `worker` (WASM); `view` e `stats` sono funzioni pure. Per interrompere una conversione si sostituisce il worker. I valori predefiniti dei parametri arrivano da `svi-core`. La CSP in `index.html` vieta connessioni verso altri siti: non allentarla. Nessuna dipendenza npm finisce nel sito. `licenses.mjs` raccoglie le note delle librerie nel WASM: se manca un testo la compilazione fallisce.
+
+## Convenzioni
+
+- Identificatori in inglese; commenti, messaggi, documentazione e commit in italiano.
+- Un ingresso non valido produce un errore, mai un panic. Verificare i limiti prima di allocare.
+- Risultati deterministici: niente ordine di iterazione di `HashMap` né dipendenza dal numero di thread nell'output.
+- `unsafe` è vietato, tranne nell'allocatore di misura di `svi-bench`.
+- Nessuna affermazione sulla qualità senza i numeri del benchmark. Riportare anche i peggioramenti.
+- Prima di aggiungere una dipendenza verificarne la licenza; `deny.toml` elenca quelle ammesse.
+- Non copiare né tradurre codice da Potrace (GPL). VTracer e open-vectorizer sono solo riferimenti.
+
+## Linea di base e corpus
+
+- `bench/baseline/` si rigenera solo quando cambiano metriche, corpus, versione di VTracer o, a fine lavoro, i risultati di `svi`. I numeri di VTracer non devono cambiare insieme a quelli di `svi`. Spiegare il motivo nel commit, con miglioramenti e peggioramenti:
+  `cargo run --release -p svi-bench -- run --out bench/baseline`
+- Dopo una modifica al corpus sintetico: `cargo run --release -p svi-bench -- corpus --update`.
+- Le immagini in `bench/corpus/real/` non vanno ricompresse: il manifest ne contiene l'impronta.

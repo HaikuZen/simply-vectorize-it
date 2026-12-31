@@ -1,0 +1,25 @@
+[package]
+name = "svi-cli"
+description = "Conversione da riga di comando"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "svi"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+svi-core.workspace = true
+svi-decode.workspace = true
+vtracer.workspace = true
+
+[dev-dependencies]
+image.workspace = true

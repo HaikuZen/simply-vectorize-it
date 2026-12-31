@@ -1,0 +1,546 @@
+//! Motore di Simply Vectorize It: da pixel RGBA a SVG.
+//!
+//! Il crate non fa I/O e non dipende dal browser. I passaggi sono palette,
+//! regioni connesse, mappa planare dei confini, adattamento delle curve e
+//! scrittura dell'SVG. I pixel di anti-aliasing non generano colori: danno la
+//! posizione dei confini con precisione inferiore al pixel. Se l'immagine ha
+//! artefatti JPEG li si attenua e si fondono le regioni che ne derivano. Le
+//! sfumature diventano bande di colore.
+
+mod color;
+mod denoise;
+mod edge;
+mod fit;
+mod merge;
+mod mixture;
+mod palette;
+mod primitive;
+mod regions;
+mod svg;
+mod topology;
+
+use std::fmt;
+
+use mixture::{Blend, blend, unblend};
+
+/// Regioni massime dopo la fusione di quelle piccole: oltre, l'SVG sarebbe
+/// inutilizzabile e la memoria necessaria eccessiva.
+const MAX_REGIONS: usize = 500_000;
+
+/// Con gli artefatti JPEG: distanza tra colori da considerare uguali e salto di
+/// colore, per pixel di confine, sotto il quale due regioni si fondono. Sono
+/// multipli del rumore stimato, con un minimo.
+const NOISY_COLOR: f32 = 4.0;
+const MIN_NOISY_COLOR: f32 = 0.035;
+const NOISY_MERGE: f32 = 10.0;
+const MIN_NOISY_MERGE: f32 = 0.03;
+
+/// Parametri della conversione.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Options {
+    /// Numero massimo di colori, da 1 a 256. `None` lo stima dall'immagine.
+    pub colors: Option<u16>,
+    /// Le regioni con meno pixel di così si fondono con una vicina.
+    pub min_area: u32,
+    /// Distanza massima tra curva e bordo dei pixel, da 0,1 a 10 pixel.
+    pub tolerance: f64,
+    /// Cifre decimali delle coordinate, da 0 a 6.
+    pub precision: u8,
+    /// Raccoglie in un gruppo i tracciati consecutivi dello stesso colore.
+    pub group_by_color: bool,
+    /// Aggiunge sotto le regioni affiancate un tratto lungo il confine comune,
+    /// perché l'anti-aliasing del visualizzatore non mostri lo sfondo. Aumenta
+    /// il numero di nodi ma non cambia la forma visibile.
+    pub seal_seams: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            colors: None,
+            min_area: 4,
+            tolerance: 0.6,
+            precision: 2,
+            group_by_color: false,
+            seal_seams: true,
+        }
+    }
+}
+
+impl Options {
+    fn check(&self) -> Result<(), Error> {
+        if self.colors.is_some_and(|c| !(1..=256).contains(&c)) {
+            return Err(Error::InvalidOption("il numero di colori va da 1 a 256"));
+        }
+        if !(0.1..=10.0).contains(&self.tolerance) {
+            return Err(Error::InvalidOption("la tolleranza va da 0,1 a 10"));
+        }
+        if self.precision > 6 {
+            return Err(Error::InvalidOption("la precisione va da 0 a 6 cifre"));
+        }
+        Ok(())
+    }
+}
+
+/// Converte un'immagine in SVG. A parità di ingresso il risultato è identico.
+pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<String, Error> {
+    options.check()?;
+    let (width, height) = (image.width as usize, image.height as usize);
+    let raw = image.pixels.as_chunks::<4>().0;
+    let mut pixels: Vec<Blend> = raw.iter().map(|&p| blend(p)).collect();
+    let noise = denoise::estimate(&pixels, width, height);
+    let mut indexed;
+    let mut regions;
+    if noise > 0.0 {
+        pixels = denoise::smooth(pixels, width, height, noise);
+        let source = denoise::climb(&pixels, width, height, noise);
+        let resolved: Vec<[u8; 4]> = source
+            .iter()
+            .map(|&i| unblend(&pixels[i as usize]))
+            .collect();
+        let same = (noise * NOISY_COLOR).max(MIN_NOISY_COLOR);
+        indexed = palette::build(&resolved, options.colors, same);
+        regions = regions::segment(&mut indexed, width, height, options.min_area);
+        if regions.areas.len() > 4 * MAX_REGIONS {
+            return Err(Error::TooComplex);
+        }
+        let limit = (noise * NOISY_MERGE).max(MIN_NOISY_MERGE).powi(2);
+        merge::merge(&regions, &mut indexed, &resolved, f64::from(limit));
+        regions = regions::segment(&mut indexed, width, height, options.min_area);
+        palette::repaint(&mut indexed, raw, |i| source[i] == i as u32);
+    } else {
+        let resolved = mixture::resolve(image);
+        indexed = palette::build(&resolved, options.colors, palette::SAME_COLOR);
+        regions = regions::segment(&mut indexed, width, height, options.min_area);
+    }
+    indexed.pixels = Vec::new();
+    if regions.areas.len() - 1 > MAX_REGIONS {
+        return Err(Error::TooComplex);
+    }
+    let topology = topology::build(&regions);
+    let curves = {
+        let edges = edge::Edges::new(pixels, &indexed.palette, &regions, noise);
+        fit::fit_all(
+            &topology,
+            &edges,
+            image.width,
+            image.height,
+            options.tolerance,
+        )
+    };
+    Ok(svg::write(
+        &regions,
+        &indexed.palette,
+        &topology,
+        &curves,
+        options,
+    ))
+}
+
+/// Limiti applicati prima di allocare o elaborare un'immagine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Lato massimo, in pixel.
+    pub max_side: u32,
+    /// Numero massimo di pixel. L'immagine RGBA occupa quattro byte per pixel.
+    pub max_pixels: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_side: 8192,
+            max_pixels: 16 * 1024 * 1024,
+        }
+    }
+}
+
+impl Limits {
+    /// Verifica le dimensioni senza allocare.
+    pub fn check(&self, width: u32, height: u32) -> Result<(), Error> {
+        if width == 0 || height == 0 {
+            return Err(Error::EmptyImage);
+        }
+        let pixels = u64::from(width) * u64::from(height);
+        if width > self.max_side || height > self.max_side || pixels > self.max_pixels {
+            return Err(Error::TooLarge { width, height });
+        }
+        Ok(())
+    }
+
+    /// Byte massimi occupati da un'immagine RGBA entro i limiti.
+    pub fn max_bytes(&self) -> u64 {
+        self.max_pixels.saturating_mul(4)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    EmptyImage,
+    TooLarge {
+        width: u32,
+        height: u32,
+    },
+    WrongBufferLength {
+        expected: u64,
+        actual: u64,
+    },
+    InvalidOption(&'static str),
+    /// Troppe regioni distinte per un SVG utilizzabile.
+    TooComplex,
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyImage => write!(f, "l'immagine è vuota"),
+            Self::TooLarge { width, height } => {
+                write!(f, "immagine {width}×{height} oltre i limiti consentiti")
+            }
+            Self::WrongBufferLength { expected, actual } => {
+                write!(f, "attesi {expected} byte RGBA, ricevuti {actual}")
+            }
+            Self::InvalidOption(message) => write!(f, "parametro non valido: {message}"),
+            Self::TooComplex => write!(
+                f,
+                "immagine troppo complessa: aumentare l'area minima o ridurre i colori"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// Immagine RGBA a 8 bit, sRGB, con alfa non premoltiplicato.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RgbaImage {
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+}
+
+impl RgbaImage {
+    pub fn new(width: u32, height: u32, pixels: Vec<u8>, limits: &Limits) -> Result<Self, Error> {
+        validate_rgba(width, height, pixels.len(), limits)?;
+        Ok(Self {
+            width,
+            height,
+            pixels,
+        })
+    }
+
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+}
+
+/// Controlla dimensioni e lunghezza di un buffer RGBA.
+pub fn validate_rgba(width: u32, height: u32, len: usize, limits: &Limits) -> Result<(), Error> {
+    limits.check(width, height)?;
+    let expected = u64::from(width) * u64::from(height) * 4;
+    let actual = len as u64;
+    if expected != actual {
+        return Err(Error::WrongBufferLength { expected, actual });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_matching_buffer() {
+        let image = RgbaImage::new(2, 3, vec![0; 24], &Limits::default()).unwrap();
+        assert_eq!((image.width(), image.height()), (2, 3));
+        assert_eq!(image.pixels().len(), 24);
+    }
+
+    #[test]
+    fn rejects_bad_input_without_panicking() {
+        let limits = Limits::default();
+        assert_eq!(limits.check(0, 5), Err(Error::EmptyImage));
+        assert!(matches!(
+            limits.check(u32::MAX, u32::MAX),
+            Err(Error::TooLarge { .. })
+        ));
+        assert!(matches!(
+            limits.check(8192, 8192),
+            Err(Error::TooLarge { .. })
+        ));
+        assert_eq!(
+            validate_rgba(2, 2, 15, &limits),
+            Err(Error::WrongBufferLength {
+                expected: 16,
+                actual: 15
+            })
+        );
+    }
+
+    fn image(width: u32, height: u32, f: impl Fn(u32, u32) -> [u8; 4]) -> RgbaImage {
+        let data = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .flat_map(|(x, y)| f(x, y))
+            .collect();
+        RgbaImage::new(width, height, data, &Limits::default()).unwrap()
+    }
+
+    fn shapes(svg: &str) -> usize {
+        ["<path", "<rect", "<circle", "<ellipse"]
+            .into_iter()
+            .map(|name| svg.matches(name).count())
+            .sum()
+    }
+
+    const WHITE: [u8; 4] = [255; 4];
+    const RED: [u8; 4] = [255, 0, 0, 255];
+
+    #[test]
+    fn a_square_is_two_rectangles() {
+        let square = image(40, 40, |x, y| {
+            let inside = (10..30).contains(&x) && (10..30).contains(&y);
+            if inside { RED } else { WHITE }
+        });
+        let svg = vectorize(&square, &Options::default()).unwrap();
+        assert_eq!(shapes(&svg), 2);
+        // Il quadrato è esatto e lo sfondo non ha il foro.
+        assert!(
+            svg.contains(r##"<rect fill="#ff0000" x="10" y="10" width="20" height="20"/>"##),
+            "{svg}"
+        );
+        assert_eq!(svg, vectorize(&square, &Options::default()).unwrap());
+    }
+
+    #[test]
+    fn touching_regions_hide_their_seam() {
+        // Due metà colorate dentro uno sfondo bianco.
+        let halves = image(40, 40, |x, y| match (x, y) {
+            (10..20, 10..30) => RED,
+            (20..30, 10..30) => [0, 0, 255, 255],
+            _ => WHITE,
+        });
+        let sealed = vectorize(&halves, &Options::default()).unwrap();
+        assert_eq!(sealed.matches("stroke=").count(), 1);
+        let stroke = sealed.find("stroke=").unwrap();
+        assert!(sealed.find("#ffffff").unwrap() < stroke);
+        assert!(stroke < sealed.rfind("fill=\"#ff0000\"").unwrap());
+        let options = Options {
+            seal_seams: false,
+            ..Options::default()
+        };
+        assert!(!vectorize(&halves, &options).unwrap().contains("stroke="));
+    }
+
+    #[test]
+    fn colors_can_be_grouped() {
+        let dots = image(40, 40, |x, y| {
+            if x % 10 > 4 && y % 10 > 4 && x < 39 && y < 39 {
+                RED
+            } else {
+                WHITE
+            }
+        });
+        let options = Options {
+            group_by_color: true,
+            ..Options::default()
+        };
+        let svg = vectorize(&dots, &options).unwrap();
+        assert_eq!(svg.matches("#ff0000").count(), 1);
+        assert_eq!(shapes(&svg), 17);
+    }
+
+    #[test]
+    fn holes_are_kept_under_transparency() {
+        let ring = image(40, 40, |x, y| {
+            let inside = (10..30).contains(&x) && (10..30).contains(&y);
+            if inside { [0; 4] } else { RED }
+        });
+        let svg = vectorize(&ring, &Options::default()).unwrap();
+        assert_eq!(shapes(&svg), 1);
+        assert_eq!(svg.matches('Z').count(), 2);
+    }
+
+    #[test]
+    fn extreme_images_do_not_panic() {
+        for (w, h) in [(1, 1), (1, 9), (2, 2), (3, 1), (7, 5), (33, 2)] {
+            for step in 1..5 {
+                let odd = image(
+                    w,
+                    h,
+                    |x, y| {
+                        if (x / step + y) % 2 == 0 { RED } else { WHITE }
+                    },
+                );
+                for min_area in [0, 1, 4, 1000] {
+                    let options = Options {
+                        min_area,
+                        ..Options::default()
+                    };
+                    vectorize(&odd, &options).unwrap();
+                }
+            }
+        }
+        let noise = image(90, 70, |x, y| {
+            let v = (x * 7919 + y * 104_729).wrapping_mul(2_654_435_761);
+            [v as u8, (v >> 8) as u8, (v >> 16) as u8, (v >> 24) as u8]
+        });
+        vectorize(&noise, &Options::default()).unwrap();
+        let empty = vectorize(&image(5, 5, |_, _| [0; 4]), &Options::default()).unwrap();
+        assert_eq!(shapes(&empty), 0);
+    }
+
+    #[test]
+    fn invalid_options_are_errors() {
+        let dot = image(1, 1, |_, _| RED);
+        for options in [
+            Options {
+                colors: Some(0),
+                ..Options::default()
+            },
+            Options {
+                tolerance: f64::NAN,
+                ..Options::default()
+            },
+            Options {
+                precision: 9,
+                ..Options::default()
+            },
+        ] {
+            assert!(matches!(
+                vectorize(&dot, &options),
+                Err(Error::InvalidOption(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn antialiasing_gives_subpixel_positions() {
+        // Un rettangolo con i lati a frazioni di pixel, su due colori.
+        let (x0, x1, y0, y1) = (10.3f64, 31.8, 8.6, 25.4);
+        let cover = |p: u32, a: f64, b: f64| {
+            (b.min(f64::from(p) + 1.0) - a.max(f64::from(p))).clamp(0.0, 1.0)
+        };
+        let smooth = image(40, 36, |x, y| {
+            let t = cover(x, x0, x1) * cover(y, y0, y1);
+            let v = (255.0 * (1.0 - t)).round() as u8;
+            [255, v, v, 255]
+        });
+        let svg = vectorize(&smooth, &Options::default()).unwrap();
+        assert_eq!(shapes(&svg), 2, "{svg}");
+        let expected = [x0, y0, x1 - x0, y1 - y0];
+        let found = attributes(&svg, "rect", "#ff0000", ["x", "y", "width", "height"]);
+        for (a, b) in found.into_iter().zip(expected) {
+            assert!((a - b).abs() < 0.05, "{svg}");
+        }
+    }
+
+    /// Attributi numerici dell'elemento con un certo nome e colore.
+    fn attributes<const N: usize>(
+        svg: &str,
+        name: &str,
+        color: &str,
+        wanted: [&str; N],
+    ) -> [f64; N] {
+        let start = format!("<{name} fill=\"{color}\"");
+        let line = svg.lines().find(|l| l.starts_with(&start)).expect(svg);
+        wanted.map(|key| {
+            let (_, rest) = line.split_once(&format!(" {key}=\"")).expect(line);
+            rest.split('"').next().unwrap().parse().unwrap()
+        })
+    }
+
+    /// Forma rossa su bianco, con la copertura calcolata su 16×16 campioni.
+    fn smooth(side: u32, under: [u8; 4], inside: impl Fn(f64, f64) -> bool) -> RgbaImage {
+        image(side, side, |x, y| {
+            let hits = (0..256)
+                .filter(|i| {
+                    let (u, v) = (f64::from(i % 16) + 0.5, f64::from(i / 16) + 0.5);
+                    inside(f64::from(x) + u / 16.0, f64::from(y) + v / 16.0)
+                })
+                .count() as u32;
+            if under[3] == 0 {
+                return [255, 0, 0, (hits * 255 / 256) as u8];
+            }
+            let v = (255 * (256 - hits) / 256) as u8;
+            [255, v, v, 255]
+        })
+    }
+
+    #[test]
+    fn primitives_become_native_elements() {
+        let options = Options::default();
+        let disk = smooth(60, WHITE, |x, y| (x - 30.4).hypot(y - 28.7) < 20.3);
+        let svg = vectorize(&disk, &options).unwrap();
+        let found = attributes(&svg, "circle", "#ff0000", ["cx", "cy", "r"]);
+        for (a, b) in found.into_iter().zip([30.4, 28.7, 20.3]) {
+            assert!((a - b).abs() < 0.06, "{svg}");
+        }
+
+        let (sin, cos) = 0.5f64.sin_cos();
+        let tilted = smooth(60, WHITE, |x, y| {
+            let (x, y) = (x - 30.0, y - 30.0);
+            ((x * cos + y * sin) / 24.0).hypot((y * cos - x * sin) / 11.0) < 1.0
+        });
+        let svg = vectorize(&tilted, &options).unwrap();
+        let found = attributes(&svg, "ellipse", "#ff0000", ["cx", "cy", "rx", "ry"]);
+        for (a, b) in found.into_iter().zip([30.0, 30.0, 24.0, 11.0]) {
+            assert!((a - b).abs() < 0.06, "{svg}");
+        }
+        assert!(svg.contains("rotate(28."), "{svg}");
+
+        let soft = smooth(60, WHITE, |x, y| {
+            let (dx, dy) = ((x - 30.0).abs() - 14.0, (y - 30.0).abs() - 6.0);
+            dx.max(0.0).hypot(dy.max(0.0)) < 8.0
+        });
+        let svg = vectorize(&soft, &options).unwrap();
+        let found = attributes(&svg, "rect", "#ff0000", ["x", "y", "width", "height", "rx"]);
+        for (a, b) in found.into_iter().zip([8.0, 16.0, 44.0, 28.0, 8.0]) {
+            assert!((a - b).abs() < 0.15, "{svg}");
+        }
+    }
+
+    #[test]
+    fn a_boundary_written_twice_has_one_shape() {
+        // Un anello trasparente attorno a un disco: il cerchio interno è scritto
+        // come foro, quindi con archi, e l'esterno insieme a lui.
+        let ring = smooth(60, [0; 4], |x, y| {
+            let distance = (x - 30.0).hypot(y - 30.0);
+            (12.0..24.0).contains(&distance)
+        });
+        let svg = vectorize(&ring, &Options::default()).unwrap();
+        assert_eq!(shapes(&svg), 1, "{svg}");
+        assert_eq!(svg.matches('A').count(), 8, "{svg}");
+    }
+
+    #[test]
+    fn noise_does_not_create_regions() {
+        // Un disco rosso su bianco, con oscillazioni accanto al bordo.
+        let noisy = image(80, 80, |x, y| {
+            let (dx, dy) = (f64::from(x) - 39.5, f64::from(y) - 39.5);
+            let gap = 25.0 - dx.hypot(dy);
+            let wave = f64::from((x * 7 + y * 13) % 5) - 2.0;
+            let wave = if gap.abs() < 7.0 { wave * 2.5 } else { 0.0 };
+            let level = |inside: f64, outside: f64| {
+                let t = (gap + 0.5).clamp(0.0, 1.0);
+                (inside * t + outside * (1.0 - t) + wave).round() as u8
+            };
+            [
+                level(200.0, 255.0),
+                level(30.0, 255.0),
+                level(40.0, 255.0),
+                255,
+            ]
+        });
+        let svg = vectorize(&noisy, &Options::default()).unwrap();
+        assert_eq!(shapes(&svg), 2, "{svg}");
+        assert!(svg.contains("#ffffff") && svg.contains("#c81e28"), "{svg}");
+    }
+}

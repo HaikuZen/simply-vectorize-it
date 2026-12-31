@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Nessuna connessione verso altri siti: le immagini non possono uscire. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' blob: data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="description" content="Converte immagini PNG, JPEG, BMP e GIF in SVG, nel browser." />
+    <meta name="color-scheme" content="light dark" />
+    <title>Simply Vectorize It!</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23d9480f' d='M1 1h6v6H1z'/%3E%3Ccircle fill='%231c7c7d' cx='11' cy='11' r='4'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="style.css?v=$VERSION" />
+    <script type="module" src="main.js?v=$VERSION"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Simply Vectorize It!</h1>
+      <div class="actions">
+        <label class="button" for="file">Apri immagine</label>
+        <a class="button primary" id="download" aria-disabled="true">Scarica SVG</a>
+      </div>
+    </header>
+
+    <input type="file" id="file" class="hidden-input" aria-label="Apri immagine" accept="image/png,image/jpeg,image/bmp,image/gif,.png,.jpg,.jpeg,.bmp,.gif" />
+
+    <main>
+      <section id="empty" class="empty">
+        <p class="lead">Trascina qui un’immagine, incollala o <label for="file" class="link">scegli un file</label>.</p>
+        <p>PNG, JPEG, BMP o GIF, fino a 8192 pixel per lato e 16 megapixel.</p>
+        <p>La conversione avviene nel browser: l’immagine non lascia il tuo dispositivo.</p>
+      </section>
+
+      <section id="workspace" class="workspace" hidden>
+        <div class="stage">
+          <div class="toolbar" role="group" aria-label="Zoom">
+            <button type="button" id="zoom-out" aria-label="Riduci">−</button>
+            <output id="scale" aria-label="Ingrandimento">100%</output>
+            <button type="button" id="zoom-in" aria-label="Ingrandisci">+</button>
+            <button type="button" id="zoom-fit">Adatta</button>
+            <button type="button" id="zoom-actual">100%</button>
+          </div>
+          <div class="panes">
+            <figure>
+              <figcaption>Originale <span id="source-info"></span></figcaption>
+              <div class="pane" id="source" tabindex="0" role="img" aria-label="Immagine originale"></div>
+            </figure>
+            <figure>
+              <figcaption>SVG <span id="result-info"></span></figcaption>
+              <div class="pane" id="result" tabindex="0" role="img" aria-label="Risultato in SVG"></div>
+            </figure>
+          </div>
+        </div>
+
+        <form id="settings" class="settings" aria-label="Parametri">
+          <div class="field">
+            <label class="check"><input type="checkbox" name="auto" checked /> Numero di colori automatico</label>
+            <div class="slider">
+              <input type="range" name="colors" min="2" max="64" value="16" disabled aria-label="Numero massimo di colori" />
+              <output for="colors"></output>
+            </div>
+          </div>
+          <div class="field">
+            <label for="minArea">Area minima</label>
+            <div class="slider">
+              <input type="range" id="minArea" name="minArea" min="0" max="100" />
+              <output for="minArea"></output>
+            </div>
+            <small>Le macchie più piccole si fondono con ciò che le circonda.</small>
+          </div>
+          <div class="field">
+            <label for="tolerance">Semplificazione delle curve</label>
+            <div class="slider">
+              <input type="range" id="tolerance" name="tolerance" min="0.1" max="3" step="0.1" />
+              <output for="tolerance"></output>
+            </div>
+            <small>Valori alti danno meno nodi, ma contorni meno fedeli.</small>
+          </div>
+          <details>
+            <summary>File SVG</summary>
+            <div class="field">
+              <label for="precision">Decimali delle coordinate</label>
+              <div class="slider">
+                <input type="range" id="precision" name="precision" min="0" max="4" />
+                <output for="precision"></output>
+              </div>
+            </div>
+            <label class="check"><input type="checkbox" name="groupByColor" /> Raggruppa per colore</label>
+            <label class="check"><input type="checkbox" name="sealSeams" /> Nascondi le giunture tra forme vicine</label>
+          </details>
+          <button type="reset">Valori predefiniti</button>
+        </form>
+      </section>
+    </main>
+
+    <footer>
+      <p id="status" role="status"></p>
+      <button type="button" id="cancel" hidden>Interrompi</button>
+      <progress id="progress" hidden aria-label="Conversione in corso"></progress>
+      <a href="licenses.txt" target="_blank" rel="noopener">Licenze</a>
+    </footer>
+    <noscript>Questa applicazione richiede JavaScript.</noscript>
+  </body>
+</html>

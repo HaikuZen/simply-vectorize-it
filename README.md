@@ -20,8 +20,9 @@ Repository: `simply-vectorize-it`. Workspace Cargo, con crate dal prefisso `svi-
 | Componente | Responsabilità |
 | --- | --- |
 | `crates/svi-core` | Algoritmi puri: da pixel RGBA a SVG. Nessun I/O, nessuna dipendenza dal browser |
+| `crates/svi-decode` | Decodifica dei file, uguale nel browser e da riga di comando |
 | `crates/svi-cli` | Conversione da riga di comando, usata anche per test e benchmark |
-| `crates/svi-wasm` | Binding `wasm-bindgen` su `svi-core` |
+| `crates/svi-wasm` | Binding `wasm-bindgen` su `svi-decode` e `svi-core` |
 | `crates/svi-bench` | Confronto della qualità tra motori e versioni |
 | `web` | Interfaccia TypeScript; il WASM gira in un Web Worker |
 
@@ -58,12 +59,12 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 
 ## Tappe
 
-- [ ] **M0** Workspace, CI, corpus, benchmark e linea di base con VTracer
-- [ ] **M1** Pipeline completa su immagini piatte senza anti-aliasing
-- [ ] **M2** Anti-aliasing e contorni sub-pixel
-- [ ] **M3** Topologia condivisa, angoli, fitting ottimale e primitive
-- [ ] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
-- [ ] **M5** Robustezza JPEG e bassa risoluzione
+- [x] **M0** Workspace, CI, corpus, benchmark e linea di base con VTracer
+- [x] **M1** Pipeline completa su immagini piatte senza anti-aliasing, con confini condivisi tra regioni
+- [x] **M2** Anti-aliasing e contorni sub-pixel
+- [x] **M3** Angoli, fitting ottimale e primitive
+- [x] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
+- [x] **M5** Robustezza JPEG e bassa risoluzione
 - [ ] **M6** Editor della segmentazione: unione regioni e modifica della palette
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
@@ -75,3 +76,32 @@ Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 - Limiti espliciti su dimensioni e memoria; un file malformato produce un errore, non un panic.
 - L'SVG generato non contiene script né riferimenti esterni.
 - Licenza di ogni dipendenza verificata prima dell'adozione. Potrace è GPL: non copiarne né tradurne il codice senza una scelta esplicita sulla licenza del progetto.
+
+## Uso
+
+Interfaccia web, su `http://127.0.0.1:8000/`. Servono Node 22.18 o successivo e `wasm-bindgen-cli` della versione indicata in `Cargo.lock`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.132 --locked
+cd web
+npm ci
+npm run dev
+```
+
+`npm run build` produce in `web/dist/` un sito statico, con le note di licenza delle librerie incluse. A ogni aggiornamento di `main` la CI lo pubblica su <https://haikuzen.github.io/simply-vectorize-it/>, se tutti i controlli passano.
+
+Riga di comando e benchmark:
+
+```sh
+cargo run --release -p svi-cli -- convert logo.png logo.svg
+cargo run --release -p svi-bench -- run
+```
+
+Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Restano due limiti: le sfumature diventano bande di colore, e in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
+
+Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
+
+## Licenza
+
+A scelta [MIT](LICENSE-MIT) o [Apache-2.0](LICENSE-APACHE). Salvo indicazione contraria, ogni contributo è rilasciato con la stessa doppia licenza.

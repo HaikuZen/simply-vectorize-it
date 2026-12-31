@@ -1,0 +1,28 @@
+{
+  "immagini": [
+    {
+      "id": "re-denari",
+      "file": "re-denari.jpg",
+      "descrizione": "Re in trono con disco dorato",
+      "categoria": "illustrazione",
+      "larghezza": 832,
+      "altezza": 1248,
+      "formato": "JPEG 4:2:0",
+      "sha256": "d105e766e8ce296b83962dd9b217d59673997dc13bbfae7540d4437dabbf486d",
+      "origine": "Produzione del proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "re-bastoni",
+      "file": "re-bastoni.jpg",
+      "descrizione": "Re con corona e clava",
+      "categoria": "illustrazione",
+      "larghezza": 832,
+      "altezza": 1248,
+      "formato": "JPEG 4:2:0",
+      "sha256": "252ce6947dcb1f20c761d33431a6c843b65f6fc31b7679a3b33c9fb9d08e5d83",
+      "origine": "Produzione del proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    }
+  ]
+}

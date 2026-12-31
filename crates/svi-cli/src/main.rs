@@ -1,0 +1,98 @@
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use svi_cli::{Engine, Error, decode, vectorize};
+use svi_core::{Limits, Options};
+
+/// Simply Vectorize It: da immagine raster a SVG.
+#[derive(Parser)]
+#[command(name = "svi", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Converte PNG, JPEG, BMP o GIF in SVG.
+    Convert {
+        input: PathBuf,
+        output: PathBuf,
+        /// Gli altri parametri valgono solo per il motore `svi`.
+        #[arg(long, value_enum, default_value_t = EngineArg::Svi)]
+        engine: EngineArg,
+        #[command(flatten)]
+        tuning: Tuning,
+    },
+}
+
+#[derive(Args)]
+struct Tuning {
+    /// Numero massimo di colori, da 1 a 256. Se manca è stimato.
+    #[arg(long)]
+    colors: Option<u16>,
+    /// Le regioni con meno pixel di così si fondono con una vicina.
+    #[arg(long, default_value_t = Options::default().min_area)]
+    min_area: u32,
+    /// Distanza massima tra curva e bordo dei pixel, da 0.1 a 10.
+    #[arg(long, default_value_t = Options::default().tolerance)]
+    tolerance: f64,
+    /// Cifre decimali delle coordinate, da 0 a 6.
+    #[arg(long, default_value_t = Options::default().precision)]
+    precision: u8,
+    /// Raggruppa i tracciati dello stesso colore.
+    #[arg(long)]
+    group_by_color: bool,
+    /// Omette i tratti che nascondono le giunzioni tra regioni affiancate.
+    #[arg(long)]
+    no_seal: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum EngineArg {
+    /// Motore del progetto.
+    Svi,
+    /// VTracer con le impostazioni predefinite.
+    Vtracer,
+    /// VTracer con i confini condivisi.
+    VtracerCutout,
+}
+
+fn main() -> ExitCode {
+    let Command::Convert {
+        input,
+        output,
+        engine,
+        tuning,
+    } = Cli::parse().command;
+    match convert(&input, &output, engine, &tuning) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("errore: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn convert(input: &Path, output: &Path, engine: EngineArg, tuning: &Tuning) -> Result<(), Error> {
+    let bytes =
+        std::fs::read(input).map_err(|error| Error(format!("{}: {error}", input.display())))?;
+    let image = decode(&bytes, &Limits::default())?;
+    let svg = match engine {
+        EngineArg::Svi => {
+            let options = Options {
+                colors: tuning.colors,
+                min_area: tuning.min_area,
+                tolerance: tuning.tolerance,
+                precision: tuning.precision,
+                group_by_color: tuning.group_by_color,
+                seal_seams: !tuning.no_seal,
+            };
+            vectorize(&image, &options)?
+        }
+        EngineArg::Vtracer => Engine::Vtracer.vectorize(&image)?,
+        EngineArg::VtracerCutout => Engine::VtracerCutout.vectorize(&image)?,
+    };
+    std::fs::write(output, svg).map_err(|error| Error(format!("{}: {error}", output.display())))
+}

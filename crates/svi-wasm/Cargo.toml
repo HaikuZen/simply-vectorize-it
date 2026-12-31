@@ -1,0 +1,20 @@
+[package]
+name = "svi-wasm"
+description = "Binding WebAssembly di svi-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+svi-core.workspace = true
+svi-decode.workspace = true
+wasm-bindgen.workspace = true
