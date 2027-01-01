@@ -51,11 +51,17 @@ pub fn merge(
         })
         .collect();
     let (labels, w) = (&regions.labels, regions.width);
+    // Pixel vicini hanno spesso lo stesso colore.
+    let even = |c| even_darks(perceptual(c)).map(f64::from);
+    let mut last = ([0; 4], even([0; 4]));
     for (i, &label) in labels.iter().enumerate() {
+        if colors[i] != last.0 {
+            last = (colors[i], even(colors[i]));
+        }
         let node = &mut nodes[label as usize];
         node.area += 1.0;
-        for (sum, c) in node.sum.iter_mut().zip(even_darks(perceptual(colors[i]))) {
-            *sum += f64::from(c);
+        for (sum, c) in node.sum.iter_mut().zip(last.1) {
+            *sum += c;
         }
         let mut touch = |j: usize| {
             let other = labels[j];

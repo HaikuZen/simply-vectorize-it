@@ -220,21 +220,21 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
-| svi | 48 px | 2,3 | 11,3 | 0,3 |
-| svi | 128 px | 12,1 | 56,8 | 1,5 |
-| svi | 256 px | 41,0 | 140,6 | 5,8 |
-| svi | 512 px | 147,3 | 322,2 | 25,4 |
-| svi | reali | 2188,4 | 2546,8 | 64,1 |
-| vtracer | 48 px | 0,7 | 2,8 | 0,8 |
-| vtracer | 128 px | 2,1 | 17,0 | 3,2 |
-| vtracer | 256 px | 6,1 | 56,5 | 6,9 |
-| vtracer | 512 px | 20,2 | 178,7 | 27,3 |
-| vtracer | reali | 1242,2 | 4416,8 | 200,4 |
-| vtracer-cutout | 48 px | 0,7 | 2,3 | 0,8 |
-| vtracer-cutout | 128 px | 2,2 | 13,9 | 3,2 |
-| vtracer-cutout | 256 px | 6,0 | 51,9 | 6,9 |
-| vtracer-cutout | 512 px | 20,7 | 174,9 | 27,3 |
-| vtracer-cutout | reali | 1089,8 | 3994,8 | 200,4 |
+| svi | 48 px | 1,6 | 10,3 | 0,3 |
+| svi | 128 px | 6,0 | 49,1 | 1,5 |
+| svi | 256 px | 18,3 | 108,0 | 5,8 |
+| svi | 512 px | 63,9 | 214,8 | 25,4 |
+| svi | reali | 1398,3 | 1796,2 | 64,9 |
+| vtracer | 48 px | 0,6 | 2,6 | 0,8 |
+| vtracer | 128 px | 2,0 | 15,5 | 3,2 |
+| vtracer | 256 px | 6,4 | 47,7 | 6,9 |
+| vtracer | 512 px | 21,3 | 149,6 | 27,3 |
+| vtracer | reali | 1275,9 | 5004,4 | 200,4 |
+| vtracer-cutout | 48 px | 0,7 | 2,1 | 0,8 |
+| vtracer-cutout | 128 px | 2,2 | 12,8 | 3,2 |
+| vtracer-cutout | 256 px | 6,3 | 42,6 | 6,9 |
+| vtracer-cutout | 512 px | 21,9 | 146,9 | 27,3 |
+| vtracer-cutout | reali | 1142,2 | 4500,7 | 200,4 |
 
 ## Confronto con vector-magic
 

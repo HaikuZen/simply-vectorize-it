@@ -253,34 +253,38 @@ pub fn radial(samples: &[Sample]) -> Option<(Gradient, f64)> {
 
 /// Colori che servono, ai minimi quadrati, ed errore che resta.
 pub fn stops(samples: &[Sample], at: &[f64], tie: f64) -> (Vec<[u8; 3]>, f64) {
-    let mut best = profile(samples, at, 2, tie);
+    let mut best = (2, profile(samples, at, 2, tie));
     for stops in 3..=MAX_STOPS {
         let found = profile(samples, at, stops, tie);
-        if found.1 < best.1 * WORTH {
-            best = found;
+        if found.1 < best.1.1 * WORTH {
+            best = (stops, found);
         }
     }
-    let colors = best.0.iter().map(|c| {
+    let (count, (colors, error)) = best;
+    let colors = colors[..count].iter().map(|c| {
         let [r, g, b] = c.map(|v| v as f32);
         let [r, g, b, _] = unblend(&[r, g, b, 1.0]);
         [r, g, b]
     });
-    (colors.collect(), best.1)
+    (colors.collect(), error)
 }
 
+/// Colori equidistanti; quelli oltre il numero richiesto non contano.
+pub type Stops = [[f64; 3]; MAX_STOPS];
+
 /// Profilo lineare a tratti con `stops` colori equidistanti, e il suo errore.
-pub fn profile(samples: &[Sample], at: &[f64], stops: usize, tie: f64) -> (Vec<[f64; 3]>, f64) {
+pub fn profile(samples: &[Sample], at: &[f64], stops: usize, tie: f64) -> (Stops, f64) {
     let place = |t: f64| {
         let t = t * (stops - 1) as f64;
-        let i = (t as usize).min(stops - 2);
+        let i = (t as usize).min(stops - 2) % (MAX_STOPS - 1);
         (i, t - i as f64)
     };
     // Equazioni normali, tridiagonali. Ogni colore è legato appena a quelli
     // accanto: da solo, in un tratto senza pixel, diventerebbe nero. Il termine
     // fisso evita divisioni per zero.
-    let (mut main, mut side) = (vec![1e-6 + 2.0 * tie; stops], vec![-tie; stops]);
+    let (mut main, mut side) = ([1e-6 + 2.0 * tie; MAX_STOPS], [-tie; MAX_STOPS]);
     (main[0], main[stops - 1]) = (1e-6 + tie, 1e-6 + tie);
-    let mut out = vec![[0.0; 3]; stops];
+    let mut out = [[0.0; 3]; MAX_STOPS];
     for (&t, (_, color)) in at.iter().zip(samples) {
         let (i, f) = place(t);
         main[i] += (1.0 - f) * (1.0 - f);

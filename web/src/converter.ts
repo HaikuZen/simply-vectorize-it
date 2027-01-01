@@ -111,5 +111,11 @@ async function compile(url: string): Promise<WebAssembly.Module> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`impossibile caricare il convertitore (${response.status})`);
   // Non tutti i server dichiarano il tipo richiesto da `compileStreaming`.
-  return WebAssembly.compile(await response.arrayBuffer());
+  try {
+    return await WebAssembly.compile(await response.arrayBuffer());
+  } catch (error) {
+    // Mancano le istruzioni vettoriali.
+    if (!(error instanceof WebAssembly.CompileError)) throw error;
+    throw new Error("il browser è troppo vecchio: servono Chrome 91, Firefox 114 o Safari 16.4");
+  }
 }

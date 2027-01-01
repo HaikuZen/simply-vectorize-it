@@ -55,58 +55,88 @@ struct Entry {
 }
 
 pub fn build(pixels: &[[u8; 4]], colors: Option<u16>, same: f32) -> Indexed {
-    let mut keys: Vec<u32> = pixels
-        .iter()
-        // Il colore di un pixel invisibile non conta.
-        .map(|p| if p[3] == 0 { 0 } else { u32::from_be_bytes(*p) })
-        .collect();
-    let mut entries = histogram(&keys);
-    for bits in 1..8 {
-        if entries.len() <= MAX_DISTINCT {
-            break;
+    Tally::new(pixels).build(colors, same)
+}
+
+/// Colori distinti di un'immagine, da cui ricavare una o più palette.
+pub struct Tally {
+    entries: Vec<Entry>,
+    /// Dai più frequenti.
+    order: Vec<usize>,
+    /// Posizione in `entries` del colore di ogni pixel.
+    pixels: Vec<u32>,
+}
+
+impl Tally {
+    pub fn new(pixels: &[[u8; 4]]) -> Self {
+        let mut keys: Vec<u32> = pixels
+            .iter()
+            // Il colore di un pixel invisibile non conta.
+            .map(|p| if p[3] == 0 { 0 } else { u32::from_be_bytes(*p) })
+            .collect();
+        let mut entries = histogram(&keys);
+        for bits in 1..8 {
+            if entries.len() <= MAX_DISTINCT {
+                break;
+            }
+            for key in &mut keys {
+                *key = coarse(*key, bits);
+            }
+            entries = histogram(&keys);
         }
-        for key in &mut keys {
-            *key = coarse(*key, bits);
+
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        order.sort_by_key(|&i| (std::cmp::Reverse(entries[i].count), entries[i].key));
+        // Pixel vicini hanno spesso lo stesso colore.
+        let mut last = (entries.first().map_or(0, |e| e.key), 0);
+        let pixels = keys
+            .iter()
+            .map(|&key| {
+                if key != last.0 {
+                    let found = entries.binary_search_by_key(&key, |e| e.key);
+                    last = (key, found.map_or(0, |i| i as u32));
+                }
+                last.1
+            })
+            .collect();
+        Self {
+            entries,
+            order,
+            pixels,
         }
-        entries = histogram(&keys);
     }
 
-    let mut order: Vec<usize> = (0..entries.len()).collect();
-    order.sort_by_key(|&i| (std::cmp::Reverse(entries[i].count), entries[i].key));
-    let mut threshold = same;
-    let mut leaders = loop {
-        match find_leaders(&entries, &order, threshold) {
-            Some(leaders) => break leaders,
-            None => threshold *= 1.1,
+    /// Palette con al massimo `colors` colori, o con quelli che distano almeno `same`.
+    pub fn build(&self, colors: Option<u16>, same: f32) -> Indexed {
+        let entries = &self.entries;
+        let mut threshold = same;
+        let mut leaders = loop {
+            match find_leaders(entries, &self.order, threshold) {
+                Some(leaders) => break leaders,
+                None => threshold *= 1.1,
+            }
+        };
+        if let Some(colors) = colors {
+            reduce(entries, &mut leaders, usize::from(colors).max(1));
         }
-    };
-    if let Some(colors) = colors {
-        reduce(&entries, &mut leaders, usize::from(colors).max(1));
-    }
 
-    let assigned: Vec<u16> = entries
-        .iter()
-        .map(|e| nearest(&entries, &leaders, &e.color).0 as u16)
-        .collect();
-    let palette = (0..leaders.len())
-        .map(|i| {
-            let members = entries
-                .iter()
-                .zip(&assigned)
-                .filter(|(_, a)| usize::from(**a) == i)
-                .map(|(e, _)| e);
-            representative(&entries[leaders[i]], members)
-        })
-        .collect();
-    let pixels = keys
-        .iter()
-        .map(|key| {
-            entries
-                .binary_search_by_key(key, |e| e.key)
-                .map_or(0, |i| assigned[i])
-        })
-        .collect();
-    Indexed { palette, pixels }
+        let assigned: Vec<u16> = entries
+            .iter()
+            .map(|e| nearest(entries, &leaders, &e.color).0 as u16)
+            .collect();
+        let palette = (0..leaders.len())
+            .map(|i| {
+                let members = entries
+                    .iter()
+                    .zip(&assigned)
+                    .filter(|(_, a)| usize::from(**a) == i)
+                    .map(|(e, _)| e);
+                representative(&entries[leaders[i]], members)
+            })
+            .collect();
+        let pixels = self.pixels.iter().map(|&i| assigned[i as usize]).collect();
+        Indexed { palette, pixels }
+    }
 }
 
 /// Ricalcola la palette dai pixel originali. In un JPEG le zone lontane dai
@@ -128,25 +158,46 @@ pub fn flatten(labels: &[u32], raw: &[[u8; 4]], solid: impl Fn(usize) -> bool) -
     labels.iter().map(|&l| colors[l as usize]).collect()
 }
 
-fn typical<T: Ord + Copy>(
+fn typical<T: Copy + Into<u32>>(
     labels: &[T],
     raw: &[[u8; 4]],
     solid: impl Fn(usize) -> bool,
     mut set: impl FnMut(T, [u8; 4]),
 ) {
-    let mut members: Vec<(T, u32)> = labels
-        .iter()
-        .zip(raw)
-        .enumerate()
-        .filter(|(i, _)| solid(*i))
-        .map(|(_, (&index, &color))| (index, u32::from_be_bytes(color)))
-        .collect();
-    members.sort_unstable();
-    for group in members.chunk_by(|a, b| a.0 == b.0) {
+    // Prima si raccolgono i pixel di ogni gruppo, poi si ordinano i suoi colori.
+    let index = |label: T| label.into() as usize;
+    let mut ends: Vec<usize> = Vec::new();
+    for (_, &label) in labels.iter().enumerate().filter(|&(i, _)| solid(i)) {
+        if index(label) >= ends.len() {
+            ends.resize(index(label) + 1, 0);
+        }
+        ends[index(label)] += 1;
+    }
+    let mut total = 0;
+    for end in &mut ends {
+        // Per ora è la posizione del primo pixel del gruppo.
+        total += std::mem::replace(end, total);
+    }
+    let mut members = vec![0u32; total];
+    let mut names: Vec<Option<T>> = vec![None; ends.len()];
+    for (i, &label) in labels.iter().enumerate().filter(|&(i, _)| solid(i)) {
+        let next = &mut ends[index(label)];
+        members[*next] = u32::from_be_bytes(raw[i]);
+        *next += 1;
+        names[index(label)] = Some(label);
+    }
+    let mut start = 0;
+    for (name, end) in names.into_iter().zip(ends) {
+        let group = &mut members[start..end];
+        start = end;
+        let Some(name) = name else {
+            continue;
+        };
+        group.sort_unstable();
         let (mut mode, mut sum) = ((0, 0), [0u64; 4]);
         for run in group.chunk_by(|a, b| a == b) {
-            mode = mode.max((run.len(), run[0].1));
-            for (sum, c) in sum.iter_mut().zip(run[0].1.to_be_bytes()) {
+            mode = mode.max((run.len(), run[0]));
+            for (sum, c) in sum.iter_mut().zip(run[0].to_be_bytes()) {
                 *sum += u64::from(c) * run.len() as u64;
             }
         }
@@ -156,7 +207,7 @@ fn typical<T: Ord + Copy>(
         } else {
             sum.map(|s| ((s + total / 2) / total) as u8)
         };
-        set(group[0].0, color);
+        set(name, color);
     }
 }
 

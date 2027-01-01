@@ -58,65 +58,71 @@ pub fn segment(indexed: &mut Indexed, width: usize, height: usize, min_area: u32
 /// obliqua si spezzerebbe; tra due coppie possibili vince quella che collega
 /// il pezzo più piccolo, di solito il tratto e non lo sfondo.
 fn connect(pixels: &[u16], w: usize, h: usize) -> Regions {
-    let mut sets = Sets((0..pixels.len() as u32).collect());
-    for i in 0..pixels.len() {
-        if i % w > 0 && pixels[i] == pixels[i - 1] {
-            sets.union(i as u32, i as u32 - 1);
-        }
-        if i >= w && pixels[i] == pixels[i - w] {
-            sets.union(i as u32, (i - w) as u32);
+    // Si uniscono le file orizzontali di pixel uguali, molto meno numerose dei
+    // pixel, numerate nell'ordine in cui cominciano.
+    let mut run_of = Vec::with_capacity(pixels.len());
+    let mut runs: Vec<(u16, u32)> = Vec::new();
+    for row in pixels.chunks(w) {
+        for same in row.chunk_by(|a, b| a == b) {
+            run_of.resize(run_of.len() + same.len(), runs.len() as u32);
+            runs.push((same[0], same.len() as u32));
         }
     }
-    let mut size = vec![0u32; pixels.len()];
-    for i in 0..pixels.len() {
-        size[sets.find(i as u32) as usize] += 1;
+    let mut sets = Sets((0..runs.len() as u32).collect());
+    let mut last = (0, 0);
+    for (&below, &above) in run_of[w.min(run_of.len())..].iter().zip(&run_of) {
+        if (below, above) != last {
+            last = (below, above);
+            if runs[below as usize].0 == runs[above as usize].0 {
+                sets.union(below, above);
+            }
+        }
+    }
+    let mut size = vec![0u32; runs.len()];
+    for (run, &(_, length)) in runs.iter().enumerate() {
+        size[sets.find(run as u32) as usize] += length;
     }
     let mut saddles = vec![Saddle::None; (w + 1) * (h + 1)];
     let mut joins = Vec::new();
     for y in 1..h {
-        for x in 1..w {
-            let d = y * w + x;
-            let (a, b, c) = (d - w - 1, d - w, d - 1);
-            let p = |i: usize| pixels[i];
-            if p(a) == p(b) || p(a) == p(c) || p(d) == p(b) || p(d) == p(c) {
+        let (above, below) = (&pixels[(y - 1) * w..y * w], &pixels[y * w..(y + 1) * w]);
+        for (x, (up, down)) in (1..).zip(above.windows(2).zip(below.windows(2))) {
+            let (a, b, c, d) = (up[0], up[1], down[0], down[1]);
+            if a == b || a == c || d == b || d == c || (a != d && b != c) {
                 continue;
             }
-            let mut smallest = |i: usize, j: usize| {
-                let (i, j) = (sets.find(i as u32), sets.find(j as u32));
-                size[i as usize].min(size[j as usize])
-            };
-            let saddle = choose(p(a) == p(d), p(b) == p(c), || {
-                smallest(a, d) <= smallest(b, c)
+            let i = y * w + x;
+            let [a_run, b_run, c_run, d_run] = [i - w - 1, i - w, i - 1, i].map(|i| run_of[i]);
+            let mut smallest = |i, j| size[sets.find(i) as usize].min(size[sets.find(j) as usize]);
+            let saddle = choose(a == d, b == c, || {
+                smallest(a_run, d_run) <= smallest(b_run, c_run)
             });
-            if saddle == Saddle::None {
-                continue;
-            }
             saddles[y * (w + 1) + x] = saddle;
             joins.push(if saddle == Saddle::Main {
-                (a, d)
+                (a_run, d_run)
             } else {
-                (b, c)
+                (b_run, c_run)
             });
         }
     }
     for (i, j) in joins {
-        sets.union(i as u32, j as u32);
+        sets.union(i, j);
     }
 
-    let mut names = vec![0u32; pixels.len()];
+    // La radice è la prima fila della regione, quindi già numerata.
+    let mut names = vec![0u32; runs.len()];
     let (mut colors, mut areas) = (vec![0], vec![0]);
-    let labels = (0..pixels.len())
-        .map(|i| {
-            let root = sets.find(i as u32) as usize;
-            if names[root] == 0 {
-                names[root] = colors.len() as u32;
-                colors.push(pixels[i]);
-                areas.push(0);
-            }
-            areas[names[root] as usize] += 1;
-            names[root]
-        })
-        .collect();
+    for (run, &(color, length)) in runs.iter().enumerate() {
+        let root = sets.find(run as u32) as usize;
+        if root == run {
+            names[run] = colors.len() as u32;
+            colors.push(color);
+            areas.push(0);
+        }
+        names[run] = names[root];
+        areas[names[run] as usize] += length;
+    }
+    let labels = run_of.into_iter().map(|run| names[run as usize]).collect();
     Regions {
         width: w,
         height: h,
@@ -213,24 +219,22 @@ fn absorb_small(regions: &Regions, indexed: &mut Indexed, min_area: u32) -> bool
     let small = |r: u32| regions.areas[r as usize] < min_area;
     let labels = &regions.labels;
     let mut borders: Vec<(u32, u32)> = Vec::new();
-    for i in 0..labels.len() {
-        let mut touch = |j: usize| {
-            let (a, b) = (labels[i], labels[j]);
-            if a != b {
-                if small(a) {
-                    borders.push((a, b));
-                }
-                if small(b) {
-                    borders.push((b, a));
-                }
-            }
-        };
-        if i % regions.width > 0 {
-            touch(i - 1);
+    let w = regions.width;
+    let mut touch = |a: u32, b: u32| {
+        if small(a) {
+            borders.push((a, b));
         }
-        if i >= regions.width {
-            touch(i - regions.width);
+        if small(b) {
+            borders.push((b, a));
         }
+    };
+    for row in labels.chunks(w) {
+        for pair in row.windows(2).filter(|p| p[0] != p[1]) {
+            touch(pair[1], pair[0]);
+        }
+    }
+    for (&above, &below) in labels.iter().zip(&labels[w..]).filter(|(a, b)| a != b) {
+        touch(below, above);
     }
     if borders.is_empty() {
         return false;

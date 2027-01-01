@@ -63,13 +63,23 @@ impl Grid<'_> {
         }
     }
 
-    /// Regioni a sinistra e a destra del lato che esce da un vertice.
-    fn sides(&self, (x, y): Vertex, direction: usize) -> (u32, u32) {
+    /// Regioni delle quattro celle attorno a un vertice: sopra a sinistra, sopra
+    /// a destra, sotto a sinistra e sotto a destra.
+    fn cells(&self, (x, y): Vertex) -> [u32; 4] {
+        let (w, h) = (self.regions.width, self.regions.height);
+        let (column, row) = (x as usize, y as usize);
+        if (1..w).contains(&column) && (1..h).contains(&row) {
+            let i = row * w + column;
+            let labels = &self.regions.labels;
+            return [labels[i - w - 1], labels[i - w], labels[i - 1], labels[i]];
+        }
         let (x, y) = (i64::from(x), i64::from(y));
-        let above_left = self.label(x - 1, y - 1);
-        let above_right = self.label(x, y - 1);
-        let below_left = self.label(x - 1, y);
-        let below_right = self.label(x, y);
+        [(x - 1, y - 1), (x, y - 1), (x - 1, y), (x, y)].map(|(x, y)| self.label(x, y))
+    }
+
+    /// Regioni a sinistra e a destra del lato che esce da un vertice.
+    fn sides(&self, v: Vertex, direction: usize) -> (u32, u32) {
+        let [above_left, above_right, below_left, below_right] = self.cells(v);
         match direction {
             0 => (above_right, below_right),
             1 => (below_right, below_left),
@@ -88,7 +98,11 @@ impl Grid<'_> {
     }
 
     fn degree(&self, v: Vertex) -> usize {
-        (0..4).filter(|&d| self.has_edge(v, d)).count()
+        let [a, b, c, d] = self.cells(v);
+        [b != d, d != c, c != a, a != b]
+            .map(usize::from)
+            .iter()
+            .sum()
     }
 
     fn is_node(&self, v: Vertex) -> bool {
@@ -169,6 +183,9 @@ pub fn build(regions: &Regions) -> Topology {
     }
     // Restano solo le catene chiuse, senza nodi.
     for v in vertices() {
+        if grid.degree(v) == 0 {
+            continue;
+        }
         for d in 0..4 {
             if grid.has_edge(v, d) && visited[grid.index(v)] & (1 << d) == 0 {
                 trace(v, d, &mut visited);

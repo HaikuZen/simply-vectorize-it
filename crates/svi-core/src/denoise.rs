@@ -3,6 +3,8 @@
 //! La compressione lascia oscillazioni accanto ai bordi, nel raggio di un
 //! blocco da 8 pixel, mentre lontano dai bordi le zone piatte restano piatte.
 
+use std::ops::Range;
+
 use crate::mixture::{Blend, coverage, distance};
 
 /// Luminosità e crominanza, con la trasparenza a parte.
@@ -80,42 +82,108 @@ const RESIDUAL: f32 = 0.2;
 
 /// Media tra pixel vicini e simili: spegne le oscillazioni e conserva i bordi,
 /// molto più ampi di `noise`.
-pub fn smooth(mut from: Vec<Blend>, w: usize, h: usize, noise: f32) -> Vec<Blend> {
-    for pixel in &mut from {
+pub fn smooth(mut pixels: Vec<Blend>, w: usize, h: usize, noise: f32) -> Vec<Blend> {
+    for pixel in &mut pixels {
         *pixel = split(pixel);
     }
-    let mut to = from.clone();
     let range = (noise * RANGE).max(MIN_RANGE);
     let scale = 1.0 / (range * range);
+    // Dove tutto è opaco la trasparenza non cambia nulla.
+    let mut pixels = if pixels.iter().all(|p| p[3] == 1.0) {
+        smooth_channels::<3>(pixels, w, h, scale)
+    } else {
+        smooth_channels::<4>(pixels, w, h, scale)
+    };
+    for pixel in &mut pixels {
+        *pixel = join(pixel);
+    }
+    pixels
+}
+
+/// Usa solo i primi `K` canali; gli altri devono essere uguali ovunque.
+fn smooth_channels<const K: usize>(
+    mut pixels: Vec<Blend>,
+    w: usize,
+    h: usize,
+    scale: f32,
+) -> Vec<Blend> {
+    // Un canale alla volta: pixel vicini stanno nello stesso registro.
+    let mut from: [Vec<f32>; K] = std::array::from_fn(|k| pixels.iter().map(|p| p[k]).collect());
+    let mut to = from.clone();
     for _ in 0..PASSES {
         for y in 0..h {
-            for x in 0..w {
-                let c = from[y * w + x];
-                let (mut sum, mut total) = ([0.0f32; 4], 0.0f32);
-                for v in y.saturating_sub(REACH)..(y + REACH + 1).min(h) {
-                    for p in &from[v * w + x.saturating_sub(REACH)..v * w + (x + REACH + 1).min(w)]
-                    {
-                        let d: f32 = (0..4).map(|k| (p[k] - c[k]) * (p[k] - c[k])).sum();
-                        // Peso che si annulla a distanza finita: un colore
-                        // davvero diverso non conta affatto.
-                        let weight = (1.0 - d * scale).max(0.0);
-                        let weight = weight * weight;
-                        for k in 0..4 {
-                            sum[k] += p[k] * weight;
-                        }
-                        total += weight;
-                    }
+            let rows = y.saturating_sub(REACH)..(y + REACH + 1).min(h);
+            // Lontano dai lati, più pixel insieme: hanno gli stessi vicini.
+            let inner = w.saturating_sub(2 * REACH) / LANES * LANES;
+            for x in (REACH..REACH + inner).step_by(LANES) {
+                let near = |v: usize| v * w + x - REACH..v * w + x + REACH + 1;
+                let colors = average::<LANES, K>(&from, y * w + x, rows.clone().map(near), scale);
+                for (to, colors) in to.iter_mut().zip(colors) {
+                    to[y * w + x..][..LANES].copy_from_slice(&colors);
                 }
-                to[y * w + x] = sum.map(|s| s / total);
+            }
+            for x in (0..w.min(REACH)).chain(REACH + inner..w) {
+                let columns = x.saturating_sub(REACH)..(x + REACH + 1).min(w);
+                let near = |v: usize| v * w + columns.start..v * w + columns.end;
+                let colors = average::<1, K>(&from, y * w + x, rows.clone().map(near), scale);
+                for (to, [color]) in to.iter_mut().zip(colors) {
+                    to[y * w + x] = color;
+                }
             }
         }
         std::mem::swap(&mut from, &mut to);
     }
-    drop(to);
-    for pixel in &mut from {
-        *pixel = join(pixel);
+    for (k, channel) in from.iter().enumerate() {
+        for (pixel, value) in pixels.iter_mut().zip(channel) {
+            pixel[k] = *value;
+        }
     }
-    from
+    pixels
+}
+
+/// Pixel elaborati insieme, quanti ne contiene un registro vettoriale.
+const LANES: usize = 4;
+
+/// Media pesata attorno a `N` pixel consecutivi da `center`. `near` elenca i
+/// vicini del primo, una riga alla volta.
+fn average<const N: usize, const K: usize>(
+    from: &[Vec<f32>; K],
+    center: usize,
+    near: impl Iterator<Item = Range<usize>>,
+    scale: f32,
+) -> [[f32; N]; K] {
+    let load = |at: usize| -> [[f32; N]; K] {
+        from.each_ref()
+            .map(|c| *c[at..].first_chunk().unwrap_or(&[0.0; N]))
+    };
+    let own = load(center);
+    let (mut sum, mut total) = ([[0.0f32; N]; K], [0.0f32; N]);
+    for at in near.flatten() {
+        let other = load(at);
+        let mut d = [0.0f32; N];
+        for k in 0..K {
+            for n in 0..N {
+                let gap = other[k][n] - own[k][n];
+                d[n] += gap * gap;
+            }
+        }
+        // Peso che si annulla a distanza finita: un colore davvero diverso non
+        // conta affatto.
+        let weight: [f32; N] = std::array::from_fn(|n| {
+            let w = 1.0 - d[n] * scale;
+            let w = if w > 0.0 { w } else { 0.0 };
+            w * w
+        });
+        for k in 0..K {
+            for n in 0..N {
+                sum[k][n] += other[k][n] * weight[n];
+            }
+        }
+        for n in 0..N {
+            total[n] += weight[n];
+        }
+    }
+    sum.map(|sum| std::array::from_fn(|n| sum[n] / total[n]))
 }
 
 /// La crominanza conta meno: il JPEG la conserva a metà risoluzione.
@@ -219,6 +287,47 @@ mod tests {
         assert_eq!(estimate(&edge(0.0), 32, 32), 0.0);
         assert_eq!(estimate(&[[0.5; 4]; 4], 2, 2), 0.0);
         assert!(estimate(&edge(0.02), 32, 32) > 0.02);
+    }
+
+    /// La stessa media, un pixel alla volta.
+    fn plain(from: &[Blend], w: usize, h: usize, scale: f32) -> Vec<Blend> {
+        (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let (mut sum, mut total) = ([0.0f32; 4], 0.0f32);
+                for v in y.saturating_sub(REACH)..(y + REACH + 1).min(h) {
+                    for u in x.saturating_sub(REACH)..(x + REACH + 1).min(w) {
+                        let p = &from[v * w + u];
+                        let d: f32 = (0..4).map(|k| (p[k] - from[i][k]).powi(2)).sum();
+                        let weight = (1.0 - d * scale).max(0.0).powi(2);
+                        (0..4).for_each(|k| sum[k] += p[k] * weight);
+                        total += weight;
+                    }
+                }
+                sum.map(|s| s / total)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn blocks_of_pixels_give_the_same_average() {
+        for w in [1, 5, 6, 9, 10, 23] {
+            let wave = |i: usize, k: usize| ((i * 7 + k * 5) % 11) as f32 / 40.0;
+            let pixels: Vec<Blend> = (0..w * 9)
+                .map(|i| [wave(i, 0), wave(i, 1), wave(i, 2), 1.0 - wave(i, 3)])
+                .collect();
+            let opaque: Vec<Blend> = pixels.iter().map(|p| [p[0], p[1], p[2], 1.0]).collect();
+            let expected = |mut pixels: Vec<Blend>| {
+                for _ in 0..PASSES {
+                    pixels = plain(&pixels, w, 9, 20.0);
+                }
+                pixels
+            };
+            let found = smooth_channels::<4>(pixels.clone(), w, 9, 20.0);
+            assert_eq!(found, expected(pixels), "{w}");
+            let found = smooth_channels::<3>(opaque.clone(), w, 9, 20.0);
+            assert_eq!(found, expected(opaque), "{w}");
+        }
     }
 
     #[test]
