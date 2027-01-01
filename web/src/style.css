@@ -1,16 +1,32 @@
 :root {
   color-scheme: light dark;
-  --ground: light-dark(#f4f5f3, #171a1b);
-  --surface: light-dark(#ffffff, #202526);
-  --ink: light-dark(#1d2526, #e8ecea);
-  --muted: light-dark(#596466, #9eaaab);
-  --line: light-dark(#d5dad7, #363e40);
-  --accent: light-dark(#17696a, #62c2bf);
-  --on-accent: light-dark(#ffffff, #0d2222);
-  --error: light-dark(#b02a12, #ff9a83);
-  --check-a: light-dark(#ffffff, #2a2f31);
-  --check-b: light-dark(#e6e9e7, #353b3d);
+  --ground: #f4f5f3;
+  --surface: #ffffff;
+  --ink: #1d2526;
+  --muted: #596466;
+  --line: #d5dad7;
+  --accent: #17696a;
+  --on-accent: #ffffff;
+  --error: #b02a12;
+  --check-a: #ffffff;
+  --check-b: #e6e9e7;
   font: 15px/1.45 system-ui, sans-serif;
+}
+
+/* `light-dark()` lascerebbe senza colori i browser di qualche anno fa. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #171a1b;
+    --surface: #202526;
+    --ink: #e8ecea;
+    --muted: #9eaaab;
+    --line: #363e40;
+    --accent: #62c2bf;
+    --on-accent: #0d2222;
+    --error: #ff9a83;
+    --check-a: #2a2f31;
+    --check-b: #353b3d;
+  }
 }
 
 * {
@@ -219,6 +235,11 @@ figcaption span {
   touch-action: none;
 }
 
+/* Da telefono i riquadri coprono quasi tutto lo schermo. */
+.pane.fitted {
+  touch-action: pan-y;
+}
+
 .pane:active {
   cursor: grabbing;
 }
@@ -230,6 +251,7 @@ figcaption span {
   max-width: none;
   transform-origin: 0 0;
   pointer-events: none;
+  -webkit-user-select: none;
   user-select: none;
 }
 

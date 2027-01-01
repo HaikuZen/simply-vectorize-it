@@ -1,4 +1,6 @@
-// Prova l'applicazione compilata in Chromium. Richiede `npm run build`.
+// Prova l'applicazione compilata. Richiede `npm run build`.
+// BROWSER sceglie il motore: chromium (predefinito), firefox o webkit.
+// BROWSER_PATH usa un eseguibile già installato.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -7,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
-import { type Browser, chromium, type Page } from "playwright";
+import { type Browser, type BrowserContext, chromium, firefox, type Page, webkit } from "playwright";
 
 const BASE = "/simply-vectorize-it/";
 const web = join(import.meta.dirname, "..");
@@ -19,6 +21,10 @@ const types: Record<string, string> = {
   ".css": "text/css",
   ".wasm": "application/wasm",
 };
+
+const engines = { chromium, firefox, webkit };
+const engine = (process.env.BROWSER ?? "chromium") as keyof typeof engines;
+assert.ok(engine in engines, `BROWSER sconosciuto: ${engine}`);
 
 let server: Server;
 let browser: Browser;
@@ -70,7 +76,9 @@ async function download(): Promise<{ name: string; svg: string }> {
   const waiting = page.waitForEvent("download");
   await page.click("#download");
   const saved = await waiting;
-  return { name: saved.suggestedFilename(), svg: readFileSync(await saved.path(), "utf8") };
+  // Firefox numera i file con lo stesso nome già nella sua cartella.
+  const name = saved.suggestedFilename().replace(/\(\d+\)(?=\.svg$)/, "");
+  return { name, svg: readFileSync(await saved.path(), "utf8") };
 }
 
 before(async () => {
@@ -86,7 +94,12 @@ before(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}${BASE}`;
-  browser = await chromium.launch();
+  const executablePath = process.env.BROWSER_PATH;
+  browser = await engines[engine].launch({
+    ...(executablePath && { executablePath }),
+    // Un Firefox normale si guida in un altro modo da quello di Playwright.
+    ...(executablePath && engine === "firefox" && { channel: "moz-firefox" }),
+  });
 });
 
 after(async () => {
@@ -98,7 +111,10 @@ beforeEach(async () => {
   await page?.context().close();
   problems = [];
   outside = [];
-  const context = await browser.newContext({ hasTouch: true });
+  await prepare(await browser.newContext({ hasTouch: true }));
+});
+
+async function prepare(context: BrowserContext): Promise<void> {
   page = await context.newPage();
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (error) => problems.push(String(error)));
@@ -110,7 +126,7 @@ beforeEach(async () => {
     if (!local || request.method() !== "GET") outside.push(request.url());
   });
   await page.goto(origin);
-});
+}
 
 const clean = () => {
   assert.deepEqual(problems, []);
@@ -133,25 +149,32 @@ test("lo sfondo non traspare tra le forme a nessun ingrandimento", async () => {
     const source = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
     for (const zoom of [0.25, 0.5, 1, 2, 5, 12]) {
       // Lo stesso disegno su nero e su bianco: dove differisce, si vede lo sfondo.
-      const leak = await view.evaluate(
-        async ([source, zoom]) => {
+      // Su un canvas Firefox assottiglia i tratti: serve una vera schermata.
+      const shots: string[] = [];
+      for (const color of ["#000", "#fff"]) {
+        await view.setContent(
+          `<body style="margin:0;overflow:hidden;background:${color}">` +
+            `<img style="display:block;width:${160 * zoom}px" src="${source}">`,
+        );
+        await view.evaluate(() => document.images[0]!.decode());
+        const clip = { x: 0, y: 0, width: Math.min(160 * zoom, 900), height: Math.min(120 * zoom, 700) };
+        shots.push((await view.screenshot({ clip, scale: "css" })).toString("base64"));
+      }
+      const leak = await view.evaluate(async (shots) => {
+        const read = async (shot: string) => {
           const image = new Image();
-          image.src = source;
+          image.src = `data:image/png;base64,${shot}`;
           await image.decode();
-          const [w, h] = [160 * zoom, 120 * zoom];
-          const draw = (color: string) => {
-            const canvas = new OffscreenCanvas(Math.min(w, 900), Math.min(h, 700));
-            const context = canvas.getContext("2d")!;
-            context.fillStyle = color;
-            context.fillRect(0, 0, w, h);
-            context.drawImage(image, 0, 0, w, h);
-            return context.getImageData(0, 0, canvas.width, canvas.height).data;
-          };
-          const [black, white] = [draw("#000"), draw("#fff")];
-          return black.reduce((most, v, i) => Math.max(most, white[i]! - v), 0);
-        },
-        [source, zoom] as const,
-      );
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, canvas.width, canvas.height).data;
+        };
+        const [black, white] = [await read(shots[0]!), await read(shots[1]!)];
+        return black.reduce((most, v, i) => Math.max(most, white[i]! - v), 0);
+      }, shots);
       assert.ok(leak < 40, `a ${zoom}× traspare ${leak}/255`);
     }
   } finally {
@@ -300,15 +323,10 @@ test("zoom e spostamento valgono per entrambi i riquadri", async () => {
   assert.deepEqual(await same(), start);
 
   // Due dita che si allontanano.
-  const touch = await page.context().newCDPSession(page);
-  const fingers = (type: string, ...xs: number[]) =>
-    touch.send("Input.dispatchTouchEvent", {
-      type: type as "touchStart",
-      touchPoints: xs.map((x, id) => ({ x: pane.x + x, y: pane.y + 100, id })),
-    });
-  await fingers("touchStart", 100, 150);
-  await fingers("touchMove", 75, 175);
-  await fingers("touchEnd");
+  const fingers = await touch();
+  await fingers("Start", [pane.x + 100, pane.y + 100], [pane.x + 150, pane.y + 100]);
+  await fingers("Move", [pane.x + 75, pane.y + 100], [pane.x + 175, pane.y + 100]);
+  await fingers("End");
   await page.waitForFunction((width) => {
     return document.querySelector("#source > *")!.getBoundingClientRect().width > width * 1.8;
   }, start[2]!);
@@ -320,11 +338,48 @@ test("zoom e spostamento valgono per entrambi i riquadri", async () => {
   clean();
 });
 
+type Fingers = (type: "Start" | "Move" | "End", ...at: [number, number][]) => Promise<void>;
+
+/**
+ * Dita sul riquadro del risultato. Solo Chromium le simula davvero; altrove gli
+ * stessi eventi arrivano alla pagina da uno script.
+ */
+async function touch(): Promise<Fingers> {
+  if (engine === "chromium") {
+    const session = await page.context().newCDPSession(page);
+    return async (type, ...at) => {
+      const touchPoints = at.map(([x, y], id) => ({ x, y, id }));
+      await session.send("Input.dispatchTouchEvent", { type: `touch${type}`, touchPoints });
+    };
+  }
+  let down = 0;
+  return async (type, ...at) => {
+    if (type === "Start") down = at.length;
+    const points = type === "End" ? Array.from({ length: down }, () => [0, 0]) : at;
+    await page.locator("#result").evaluate(
+      (pane, [name, points]) => {
+        // Non si può catturare un puntatore che non esiste.
+        pane.setPointerCapture = () => {};
+        for (const [pointerId, [clientX, clientY]] of points.entries()) {
+          const init = { pointerId, clientX, clientY, pointerType: "touch", bubbles: true };
+          pane.dispatchEvent(new PointerEvent(name, init));
+        }
+      },
+      [{ Start: "pointerdown", Move: "pointermove", End: "pointerup" }[type], points] as const,
+    );
+  };
+}
+
+/** Tocco vero, tranne in Firefox che da computer non ne riceve. */
+const touched = (selector: string) =>
+  engine === "firefox" ? page.click(selector) : page.locator(selector).tap();
+
 /** Tocca il punto dell'immagine indicato, in un riquadro. */
-async function tap(pane: string, x: number, y: number): Promise<void> {
+async function tap(pane: string, x: number, y: number, finger = false): Promise<void> {
   const box = (await page.locator(`${pane} > *`).first().boundingBox())!;
   const scale = box.width / Number.parseInt(await text("#source-info"), 10);
-  await page.mouse.click(box.x + x * scale, box.y + y * scale);
+  const at = [box.x + x * scale, box.y + y * scale] as const;
+  await (finger && engine !== "firefox" ? page.touchscreen.tap(...at) : page.mouse.click(...at));
 }
 
 test("si uniscono forme e colori, con annulla e ripeti", async () => {
@@ -462,25 +517,106 @@ test("una conversione lunga non blocca la pagina e si interrompe", async () => {
   clean();
 });
 
-test("accetta file trascinati e incollati", async () => {
-  for (const [kind, name] of [
-    ["drop", "trascinata.bmp"],
-    ["paste", "incollata.bmp"],
-  ] as const) {
-    await page.evaluate(
-      ([kind, name, bytes]) => {
-        const data = new DataTransfer();
-        data.items.add(new File([Uint8Array.from(bytes)], name));
-        const options = { bubbles: true, cancelable: true };
-        document.body.dispatchEvent(
-          kind === "drop"
-            ? new DragEvent(kind, { ...options, dataTransfer: data })
-            : new ClipboardEvent(kind, { ...options, clipboardData: data }),
-        );
-      },
-      [kind, name, [...other]] as const,
-    );
-    await page.waitForSelector(`#download[download="${name.replace("bmp", "svg")}"]`);
+test("accetta file trascinati", async () => {
+  await page.evaluate((bytes) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([Uint8Array.from(bytes)], "trascinata.bmp"));
+    const options = { bubbles: true, cancelable: true, dataTransfer };
+    document.body.dispatchEvent(new DragEvent("drop", options));
+  }, [...other]);
+  await page.waitForSelector('#download[download="trascinata.svg"]');
+  clean();
+});
+
+test("accetta immagini incollate", async () => {
+  if (engine !== "chromium") {
+    // Senza schermo gli altri motori non passano le immagini degli appunti.
+    await page.evaluate((bytes) => {
+      const event = new ClipboardEvent("paste", { bubbles: true });
+      const files = [new File([Uint8Array.from(bytes)], "incollata.bmp")];
+      Object.defineProperty(event, "clipboardData", { value: { files } });
+      document.body.dispatchEvent(event);
+    }, [...other]);
+    await page.waitForSelector('#download[download="incollata.svg"]');
+    return clean();
+  }
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [40, 30];
+    const context = canvas.getContext("2d")!;
+    context.fillRect(10, 10, 10, 10);
+    // Copiare richiede un gesto dell'utente.
+    document.addEventListener("click", async () => {
+      const image = new Promise<Blob>((done) => canvas.toBlob((blob) => done(blob!)));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
+      document.body.dataset.copied = "";
+    });
+  });
+  await page.click("h1");
+  await page.waitForSelector("body[data-copied]");
+  await page.keyboard.press("ControlOrMeta+v");
+  await converted();
+  assert.equal(await text("#source-info"), "40 × 30");
+  clean();
+});
+
+test("da telefono si apre, si tocca, si unisce e si scarica", async () => {
+  await page.context().close();
+  const context = await browser.newContext({
+    viewport: { width: 375, height: 600 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    // Firefox non simula il resto di un telefono.
+    ...(engine !== "firefox" && { isMobile: true }),
+  });
+  await prepare(context);
+  if (engine === "firefox") {
+    await open("bandiera.bmp", flag);
+  } else {
+    const chooser = page.waitForEvent("filechooser");
+    await touched("label.button");
+    await (await chooser).setFiles(file("bandiera.bmp", flag));
+  }
+  await converted();
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.equal(wide, 0, "la pagina è più larga dello schermo");
+
+  await tap("#source", 10, 20, true);
+  assert.match(await text("#selected"), /Forma #008c45, 800 px/);
+  await touched("#merge");
+  await page.locator("#source").scrollIntoViewIfNeeded();
+  await tap("#source", 50, 20, true);
+  await status(/3 forme.*2 colori/);
+  await touched("#undo");
+  await status(/3 forme.*3 colori/);
+  assert.equal((await download()).name, "bandiera.svg");
+
+  if (engine === "chromium") {
+    // Un dito scorre la pagina se l'immagine è intera, altrimenti la sposta.
+    const fingers = await touch();
+    const swipe = async () => {
+      const pane = (await page.locator("#result").boundingBox())!;
+      // Sopra la barra di stato, che resta in fondo allo schermo.
+      const [x, y] = [pane.x + 150, pane.y + 90];
+      await fingers("Start", [x, y]);
+      for (const step of [20, 40, 60, 80]) await fingers("Move", [x, y - step]);
+      await fingers("End");
+    };
+    await page.evaluate(() => scrollTo(0, 0));
+    await swipe();
+    await page.waitForFunction(() => scrollY > 30);
+    await touched("#zoom-in");
+    await page.evaluate(async () => {
+      scrollTo(0, 0);
+      // Il browser applica il nuovo comportamento del tocco quando ridisegna.
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    });
+    const before = (await page.locator("#source > *").first().boundingBox())!;
+    await swipe();
+    const after = (await page.locator("#source > *").first().boundingBox())!;
+    assert.ok(after.y < before.y - 30);
+    assert.equal(await page.evaluate(() => scrollY), 0);
   }
   clean();
 });

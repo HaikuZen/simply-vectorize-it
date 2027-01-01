@@ -60,9 +60,15 @@ jobs:
         working-directory: web
       - run: npm test
         working-directory: web
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
         working-directory: web
       - run: npm run e2e
+        working-directory: web
+      - if: success() || failure()
+        run: BROWSER=firefox npm run e2e
+        working-directory: web
+      - if: success() || failure()
+        run: BROWSER=webkit npm run e2e
         working-directory: web
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v4

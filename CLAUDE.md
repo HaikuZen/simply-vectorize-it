@@ -13,6 +13,7 @@ cargo deny check                                   # licenze e vulnerabilità
 
 cd web && npm ci && npm run build                  # serve wasm-bindgen-cli, versione in Cargo.lock
 npm run check && npm test && npm run e2e           # tipi, unità, Chromium (dopo build)
+BROWSER=firefox npm run e2e                        # anche webkit; BROWSER_PATH per un eseguibile già installato
 npm run dev                                        # http://127.0.0.1:8000/
 
 cargo run --release -p svi-cli -- convert in.png out.svg
@@ -33,7 +34,7 @@ I controlli Rust e web, più il benchmark ridotto, sono gli stessi controlli del
 - `svi-cli`: elenco dei motori (`Engine`), usato anche da `svi-bench`.
 - `svi-bench`: corpus, metriche e report. Metodo e limiti in `bench/README.md`.
 - `svi-wasm`: solo binding su `svi-decode` e `svi-core`.
-- `web`: TypeScript senza framework. `main` (pagina) → `converter` (ciclo di vita del worker) → `worker` (WASM); `editor` è il pannello delle modifiche e tiene la cronologia; `edits`, `view` e `stats` non toccano la pagina. Il worker conserva la segmentazione finché non cambiano numero di colori, area minima o dettaglio; la pagina rimanda ogni volta tutte le modifiche, quindi un worker sostituito non perde nulla. Per interrompere una conversione si sostituisce il worker. I valori predefiniti dei parametri arrivano da `svi-core`. La CSP in `index.html` vieta connessioni verso altri siti: non allentarla. Nessuna dipendenza npm finisce nel sito. `licenses.mjs` raccoglie le note delle librerie nel WASM: se manca un testo la compilazione fallisce.
+- `web`: TypeScript senza framework. `main` (pagina) → `converter` (ciclo di vita del worker) → `worker` (WASM); `editor` è il pannello delle modifiche e tiene la cronologia; `edits`, `view` e `stats` non toccano la pagina. Il worker conserva la segmentazione finché non cambiano numero di colori, area minima o dettaglio; la pagina rimanda ogni volta tutte le modifiche, quindi un worker sostituito non perde nulla. Per interrompere una conversione si sostituisce il worker. I valori predefiniti dei parametri arrivano da `svi-core`. Le prove nel browser valgono su Chromium, Firefox e WebKit: in WebKit `naturalWidth` di un SVG cambia con la larghezza assegnata, e su canvas Firefox assottiglia i tratti, quindi le fessure si cercano nelle schermate. Con l'immagine intera nel riquadro (`fitted`) un dito scorre la pagina. La CSP in `index.html` vieta connessioni verso altri siti: non allentarla. Nessuna dipendenza npm finisce nel sito. `licenses.mjs` raccoglie le note delle librerie nel WASM: se manca un testo la compilazione fallisce.
 
 ## Convenzioni
 
