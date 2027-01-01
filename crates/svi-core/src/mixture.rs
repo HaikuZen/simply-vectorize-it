@@ -118,6 +118,7 @@ pub fn resolve(image: &RgbaImage) -> Vec<[u8; 4]> {
             None => open[i] = true,
         }
     }
+    field.follow(&mut open, &mut source);
     field.resolve_thin(&mut open, &mut source);
     source.into_iter().map(|i| raw[i as usize]).collect()
 }
@@ -249,6 +250,48 @@ impl Field {
             }
         }
         best.map(|(_, a, b, t)| if t >= 0.5 { a } else { b })
+    }
+
+    /// In un angolo stretto la zona piatta può essere lontana: la si raggiunge un
+    /// passo alla volta, passando dai pixel accanto già spiegati.
+    fn follow(&self, open: &mut [bool], source: &mut [u32]) {
+        let mut waiting: Vec<usize> = (0..open.len()).filter(|&i| open[i]).collect();
+        loop {
+            let found: Vec<(usize, usize)> = waiting
+                .iter()
+                .filter_map(|&i| Some((i, self.beside(i, open, source)?)))
+                .collect();
+            if found.is_empty() {
+                return;
+            }
+            for (i, from) in found {
+                open[i] = false;
+                source[i] = from as u32;
+            }
+            waiting.retain(|&i| open[i]);
+        }
+    }
+
+    fn beside(&self, i: usize, open: &[bool], source: &[u32]) -> Option<usize> {
+        let near: Vec<(usize, usize)> = (0..9)
+            .filter(|&k| k != 4)
+            .filter_map(|k| self.neighbor(i, k % 3 - 1, k / 3 - 1))
+            .filter(|&j| !open[j])
+            .map(|j| (j, source[j] as usize))
+            .collect();
+        let mut best: Option<(f32, usize, usize, f32)> = None;
+        for &(j, a) in &near {
+            for &(k, b) in &near {
+                if let Some((t, gap)) = self.mixture(i, a, b)
+                    && coverage(&self.colors[j], &self.colors[a], &self.colors[b]).0 >= t - 0.02
+                    && coverage(&self.colors[k], &self.colors[a], &self.colors[b]).0 <= t + 0.02
+                    && best.is_none_or(|(g, ..)| gap < g)
+                {
+                    best = Some((gap, a, b, t));
+                }
+            }
+        }
+        best.map(|(_, a, b, t)| self.prevailing(i, a, b, t))
     }
 
     fn mixture(&self, i: usize, a: usize, b: usize) -> Option<(f32, f32)> {
@@ -409,6 +452,21 @@ mod tests {
                 "{s}: {found}, {gap}"
             );
         }
+    }
+
+    #[test]
+    fn narrow_corners_are_not_a_new_color() {
+        // Il vano si stringe verso il basso, lontano da ogni zona piatta chiara.
+        let mut pixels = Vec::new();
+        for gap in [
+            3.0, 3.0, 3.0, 2.3, 1.8, 1.4, 1.1, 0.8, 0.5, 0.2, 0.0, 0.0f64,
+        ] {
+            for x in 0..9 {
+                let light = (3.3 + gap).min(f64::from(x) + 1.0) - 3.3f64.max(f64::from(x));
+                pixels.push((255.0 * light.clamp(0.0, 1.0)).round() as u8);
+            }
+        }
+        assert!(resolved(9, &pixels).iter().all(|&v| v == 0 || v == 255));
     }
 
     #[test]

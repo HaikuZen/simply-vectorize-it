@@ -15,6 +15,7 @@ mod merge;
 mod mixture;
 mod palette;
 mod primitive;
+mod refine;
 mod regions;
 mod segmentation;
 mod svg;

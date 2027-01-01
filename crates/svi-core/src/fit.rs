@@ -11,6 +11,7 @@ use std::ops::{Add, Mul, Sub};
 
 use crate::edge::{Edges, Trace};
 use crate::primitive;
+use crate::refine::refine;
 use crate::topology::{Chain, OUTSIDE, Topology, Vertex};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -147,14 +148,17 @@ const ARMS: [usize; 7] = [3, 4, 6, 9, 13, 19, 28];
 
 /// Adatta tutte le catene. Prima sposta i nodi interni dal reticolo al punto
 /// d'incontro stimato, così le catene che vi arrivano restano unite.
+///
+/// `original` è il disegno prima delle modifiche ai colori.
 pub fn fit_all(
     topology: &Topology,
+    original: &Topology,
     edges: &Edges,
     width: u32,
     height: u32,
     tolerance: f64,
 ) -> Vec<Curve> {
-    let parts = if topology.chains.len() > MANY_CHAINS {
+    let parts = if original.chains.len() > MANY_CHAINS {
         1
     } else {
         PARTS
@@ -169,7 +173,7 @@ pub fn fit_all(
         })
         .collect();
     let nodes = place_nodes(topology, &samples, width, height);
-    topology
+    let mut curves: Vec<Curve> = topology
         .chains
         .iter()
         .zip(&samples)
@@ -182,7 +186,15 @@ pub fn fit_all(
                 None => polyline(chain, ends),
             }
         })
-        .collect()
+        .collect();
+    if parts > 1 {
+        refine(topology, original, edges, samples, &mut curves, |chain| {
+            let samples = Samples::new(edges.trace(chain), true, tolerance, parts);
+            let curve = fit_chain(chain, &samples, None);
+            (Some(samples), curve)
+        });
+    }
+    curves
 }
 
 /// Bordo dell'immagine, o forma minuscola: segue esattamente il reticolo.
@@ -216,13 +228,13 @@ fn polyline(chain: &Chain, ends: Option<[Point; 2]>) -> Curve {
 
 /// Retta ai minimi quadrati, con lo scarto quadratico totale.
 #[derive(Clone, Copy)]
-struct Line {
-    origin: Point,
-    direction: Point,
-    error: f64,
+pub struct Line {
+    pub origin: Point,
+    pub direction: Point,
+    pub error: f64,
 }
 
-fn fit_line(points: impl Iterator<Item = Point> + Clone) -> Option<Line> {
+pub fn fit_line(points: impl Iterator<Item = Point> + Clone) -> Option<Line> {
     let (count, sum) = points
         .clone()
         .fold((0.0, Point::default()), |(n, s), p| (n + 1.0, s + p));
@@ -260,7 +272,7 @@ fn fit_line(points: impl Iterator<Item = Point> + Clone) -> Option<Line> {
 }
 
 /// La stessa retta, resa orizzontale o verticale se ne è quasi indistinguibile.
-fn level(line: &Line, points: impl Iterator<Item = Point> + Clone, noise: f64) -> Option<Line> {
+pub fn level(line: &Line, points: impl Iterator<Item = Point> + Clone, noise: f64) -> Option<Line> {
     let d = line.direction;
     let direction = if d.x.abs() > d.y.abs() {
         point(d.x.signum(), 0.0)
@@ -284,7 +296,7 @@ fn level(line: &Line, points: impl Iterator<Item = Point> + Clone, noise: f64) -
         })
 }
 
-fn intersect(a: &Line, b: &Line) -> Option<Point> {
+pub fn intersect(a: &Line, b: &Line) -> Option<Point> {
     let cross = a.direction.cross(b.direction);
     if cross.abs() < 0.15 {
         return None;
@@ -304,13 +316,16 @@ pub struct Samples {
     pub tolerance: f64,
     /// Campioni da ignorare accanto a spigoli e nodi: la copertura vi misura
     /// l'area smussata, non la posizione di un solo lato.
-    skip: isize,
+    pub skip: isize,
+    /// Quali campioni vengono da un lato verticale del reticolo.
+    upright: Vec<bool>,
 }
 
 impl Samples {
     fn new(trace: Trace, closed: bool, tolerance: f64, parts: isize) -> Self {
         Self {
             points: trace.points,
+            upright: trace.upright,
             closed,
             noise: trace.noise,
             parts,
@@ -324,11 +339,15 @@ impl Samples {
         self.noise / CRISP
     }
 
-    fn at(&self, i: isize) -> Point {
+    pub fn upright(&self, i: isize) -> bool {
+        self.upright[i.rem_euclid(self.points.len() as isize) as usize]
+    }
+
+    pub fn at(&self, i: isize) -> Point {
         self.points[i.rem_euclid(self.points.len() as isize) as usize]
     }
 
-    fn range(&self, from: isize, to: isize) -> impl Iterator<Item = Point> + Clone {
+    pub fn range(&self, from: isize, to: isize) -> impl Iterator<Item = Point> + Clone {
         (from..to).map(|i| self.at(i))
     }
 }
@@ -653,7 +672,8 @@ const SHARP: f64 = 1.2;
 /// Seno dell'angolo entro cui una retta prosegue una curva.
 const SAME_DIRECTION: f64 = 0.05;
 /// Candidati per ogni parte della divisione ricorsiva. Con moltissime catene
-/// l'immagine è quasi solo rumore, e cercare la curva migliore non serve.
+/// l'immagine è quasi solo rumore: non serve cercare la curva migliore, né
+/// verificare le forme piccole.
 const PARTS: isize = 3;
 const MANY_CHAINS: usize = 100_000;
 /// Distanza minima tra due candidati senza spigolo, in campioni.
@@ -1264,7 +1284,7 @@ fn parabola(window: &[Point]) -> Option<(Point, Point, f64)> {
     Some((a, b, error))
 }
 
-fn bezier([p0, p1, p2, p3]: [Point; 4], t: f64) -> (Point, Point, Point) {
+pub fn bezier([p0, p1, p2, p3]: [Point; 4], t: f64) -> (Point, Point, Point) {
     let s = 1.0 - t;
     let value =
         p0 * (s * s * s) + p1 * (3.0 * s * s * t) + p2 * (3.0 * s * t * t) + p3 * (t * t * t);
@@ -1442,7 +1462,7 @@ mod tests {
         {
             let pixels = vec![[0.0; 4]; (side * side) as usize];
             let edges = Edges::new(&pixels, &indexed.palette, &regions, 0.0);
-            fit_all(&map, &edges, side, side, 0.6)
+            fit_all(&map, &map, &edges, side, side, 0.6)
         }
         .remove(1)
     }
