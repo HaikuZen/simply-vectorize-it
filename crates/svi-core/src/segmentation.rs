@@ -12,7 +12,7 @@ use crate::palette::Indexed;
 use crate::regions::{self, Regions};
 use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL};
-use crate::{Error, Options, RgbaImage, denoise, edge, fit, merge, mixture, palette, svg};
+use crate::{Error, Options, RgbaImage, denoise, edge, fit, letters, merge, mixture, palette, svg};
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
 /// Regioni e colori di un'immagine, pronti per uno o più disegni.
@@ -55,17 +55,22 @@ impl Noisy<'_> {
     /// Con il dettaglio richiesto o, se manca, con quello adatto all'immagine.
     fn divide_best(&self) -> Result<Divided, Error> {
         if let Some(detail) = self.options.detail {
-            return self.divide(detail);
+            let flat = self.divide(0, None)?;
+            return if detail == 0 {
+                Ok(flat)
+            } else {
+                self.divide(detail, Some(&flat))
+            };
         }
-        let flat = self.divide(0)?;
+        let flat = self.divide(0, None)?;
         if self.raw.len() < MIN_PAINTED || self.misfit(&flat.0) < PAINTED {
             return Ok(flat);
         }
         // Se il dettaglio la rende troppo complessa, resta quella piatta.
-        Ok(self.divide(PAINTED_DETAIL).unwrap_or(flat))
+        Ok(self.divide(PAINTED_DETAIL, Some(&flat)).unwrap_or(flat))
     }
 
-    fn divide(&self, detail: u8) -> Result<Divided, Error> {
+    fn divide(&self, detail: u8, flat: Option<&Divided>) -> Result<Divided, Error> {
         let (width, height, options) = (self.width, self.height, self.options);
         let solid = |i: usize| self.source[i] == i as u32;
         let segment = |indexed: &mut _| regions::segment(indexed, width, height, options.min_area);
@@ -79,8 +84,15 @@ impl Noisy<'_> {
             return Err(Error::TooComplex);
         }
         let limit = f64::from(limit.powi(2));
-        let merged = merge::merge(&regions, &mut indexed, &self.resolved, limit);
-        if detail > 0 {
+        let mut merged = merge::merge(&regions, &mut indexed, &self.resolved, limit);
+        if let Some((colors, regions, _)) = flat {
+            let source = letters::Source {
+                flat: regions,
+                palette: &colors.palette,
+                pixels: &self.resolved,
+                solid: &solid,
+            };
+            letters::restore(&mut merged, &source);
             let own = palette::flatten(&merged, self.raw, solid);
             let same = self.noise.max(MIN_DETAILED_COLOR);
             indexed = palette::build(&own, options.colors, same);
