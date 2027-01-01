@@ -128,10 +128,14 @@ fn find(source: &Source) -> Found {
             let row = (shape.y.0 + height * part / 8) * w;
             // Tra due lettere c'è una sola regione, lo sfondo.
             let (mut last, mut crossed) = (a, 0);
+            let mut middle = a;
             for x in shape.x.1.saturating_sub(height / 3)..w.min(shape.x.1 + height + 1) {
                 let b = labels[row + x] as usize;
                 if b == last {
                     continue;
+                }
+                if crossed == 1 {
+                    middle = last;
                 }
                 last = b;
                 if b == a {
@@ -142,7 +146,7 @@ fn find(source: &Source) -> Found {
                 if crossed == 2 {
                     if shapes[b].is_letter() && shape.continues(&shapes[b]) {
                         join(&mut rows, a as u32, b as u32);
-                        pairs.push((a, b));
+                        pairs.push((a, b, middle));
                         if distance_sq(ink(a), ink(b)) < SAME_INK * SAME_INK {
                             join(&mut inks, a as u32, b as u32);
                         }
@@ -163,8 +167,26 @@ fn find(source: &Source) -> Found {
             valid[root(&mut rows, i) as usize] = true;
         }
     }
+    // Lo sfondo tra le lettere del colore più frequente non è una lettera: una
+    // sfumatura dietro il testo può finire in fila come le lettere.
+    let mut main = BTreeMap::new();
+    for i in 0..count as u32 {
+        let (row, ink) = (root(&mut rows, i), root(&mut inks, i));
+        let best = main.entry(row).or_insert(ink);
+        if sizes[ink as usize] > sizes[*best as usize] {
+            *best = ink;
+        }
+    }
+    let mut ground = vec![false; count];
+    for &(a, b, middle) in &pairs {
+        let row = root(&mut rows, a as u32);
+        let inked = [a, b].map(|i| root(&mut inks, i as u32));
+        if valid[row as usize] && inked == [main[&row]; 2] {
+            ground[middle] = true;
+        }
+    }
     let mut zones = vec![0; labels.len()];
-    for (a, b) in pairs {
+    for &(a, b, _) in &pairs {
         let row = root(&mut rows, a as u32);
         if valid[row as usize] {
             let (a, b) = (&shapes[a], &shapes[b]);
@@ -182,7 +204,7 @@ fn find(source: &Source) -> Found {
             let row = root(&mut rows, i);
             let ink = root(&mut inks, i);
             // Una sola forma di un altro colore è di solito sfondo.
-            if valid[row as usize] && sizes[ink as usize] > 1 {
+            if valid[row as usize] && sizes[ink as usize] > 1 && !ground[i as usize] {
                 ink
             } else {
                 0

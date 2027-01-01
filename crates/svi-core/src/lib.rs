@@ -19,6 +19,7 @@ mod primitive;
 mod refine;
 mod regions;
 mod segmentation;
+mod strand;
 mod svg;
 mod topology;
 
@@ -42,9 +43,9 @@ const DETAILED: f32 = 0.3;
 /// Con un po' di dettaglio ogni regione ha il proprio colore: distanza minima
 /// tra due colori della palette, che non scende sotto il rumore.
 const MIN_DETAILED_COLOR: f32 = 0.02;
-/// Se la metà dei pixel si scosta più di così dal colore piatto che li
+/// Se un pixel su cinque si scosta più di così dal colore piatto che lo
 /// rappresenta, l'immagine è dipinta o fotografica e non grafica piatta.
-const PAINTED: f32 = 0.013;
+const PAINTED: f32 = 0.019;
 /// Con meno pixel di così quasi tutti sono vicini a un bordo, e lo scarto non
 /// distingue un dipinto da scritte molto compresse.
 const MIN_PAINTED: usize = 10_000;
