@@ -68,6 +68,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M6** Editor della segmentazione: unione regioni e modifica della palette
 - [x] **M7** Sfumature lineari dentro le regioni
 - [x] **M8** Fusione delle fasce di una stessa sfumatura
+- [x] **M9** Lettere più pulite nelle illustrazioni: giunture con l'ombra, aloni JPEG, sfondo dietro il testo
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 

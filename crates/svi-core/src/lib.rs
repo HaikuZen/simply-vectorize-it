@@ -13,6 +13,7 @@ mod edge;
 mod fit;
 mod fusion;
 mod gradient;
+mod halo;
 mod letters;
 mod merge;
 mod mixture;

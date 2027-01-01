@@ -620,37 +620,45 @@ mod tests {
     use crate::{fit, regions, topology};
 
     const SIDE: usize = 48;
-    const PALETTE: [[u8; 4]; 3] = [
-        [200, 180, 170, 255],
-        [215, 190, 170, 255],
-        [20, 20, 60, 255],
-    ];
 
     /// Un cerchio scuro sfumato davanti a due fasce di colore simile.
     fn curves() -> (topology::Topology, Vec<Curve>, usize) {
+        let palette = [
+            [200, 180, 170, 255],
+            [215, 190, 170, 255],
+            [20, 20, 60, 255],
+        ];
+        drawn(palette, |x, y| 14.5 - (x - 24.3).hypot(y - 23.6))
+    }
+
+    /// Due fasce, e davanti una forma con la copertura data in ogni pixel.
+    fn drawn(
+        palette: [[u8; 4]; 3],
+        cover: impl Fn(f64, f64) -> f64,
+    ) -> (topology::Topology, Vec<Curve>, usize) {
         let band = |i: usize| usize::from(i / SIDE >= 22);
         let cover = |i: usize| {
             let (x, y) = ((i % SIDE) as f64 + 0.5, (i / SIDE) as f64 + 0.5);
-            (14.5 - (x - 24.3).hypot(y - 23.6)).clamp(0.0, 1.0)
+            cover(x, y).clamp(0.0, 1.0)
         };
         let count = SIDE * SIDE;
         let mut indexed = Indexed {
-            palette: PALETTE.to_vec(),
+            palette: palette.to_vec(),
             pixels: (0..count)
                 .map(|i| if cover(i) > 0.5 { 2 } else { band(i) as u16 })
                 .collect(),
         };
         let pixels: Vec<_> = (0..count)
             .map(|i| {
-                let (under, t) = (PALETTE[band(i)], cover(i));
+                let (under, t) = (palette[band(i)], cover(i));
                 blend([0, 1, 2, 3].map(|k| {
-                    (f64::from(under[k]) * (1.0 - t) + f64::from(PALETTE[2][k]) * t).round() as u8
+                    (f64::from(under[k]) * (1.0 - t) + f64::from(palette[2][k]) * t).round() as u8
                 }))
             })
             .collect();
         let regions = regions::segment(&mut indexed, SIDE, SIDE, 0);
         let topology = topology::build(&regions);
-        let edges = Edges::new(&pixels, &PALETTE, &regions, 0.01);
+        let edges = Edges::new(&pixels, &palette, &regions, 0.01);
         let passed = strands(&topology, &edges)
             .iter()
             .map(|s| s.passed.len())
@@ -677,6 +685,39 @@ mod tests {
                 let (p, _) = path.at(i as f64 / 8.0);
                 let radius = (p.x - 24.3).hypot(p.y - 23.6);
                 assert!((radius - 14.0).abs() < 0.25, "{p:?} {radius}");
+            }
+        }
+        assert_eq!(seen, 2);
+    }
+
+    #[test]
+    fn a_shape_in_front_stays_straight() {
+        // Una lettera chiara davanti al cielo e alla propria ombra: si distingue
+        // dal cielo meno di quanto il cielo si distingua dall'ombra.
+        let palette = [
+            [147, 184, 203, 255],
+            [38, 61, 84, 255],
+            [247, 243, 231, 255],
+        ];
+        let edge = |y: f64| 20.3 + 0.15 * y;
+        let (topology, curves, passed) = drawn(palette, |x, y| edge(y) - x + 0.5);
+        assert_eq!(passed, 1);
+        let node = topology
+            .nodes
+            .iter()
+            .position(|n| n.1 == 22 && n.0 > 0 && n.0 < 48);
+        let node = node.unwrap() as u32;
+        let mut seen = 0;
+        for (chain, curve) in topology.chains.iter().zip(&curves) {
+            let level = chain.points.iter().all(|p| p.1 == chain.points[0].1);
+            if level || !chain.ends.is_some_and(|e| e.contains(&node)) {
+                continue;
+            }
+            seen += 1;
+            let path = Path::new(curve);
+            for i in 0..=curve.segments.len() * 8 {
+                let (p, _) = path.at(i as f64 / 8.0);
+                assert!((p.x - edge(p.y)).abs() < 0.3, "{p:?}");
             }
         }
         assert_eq!(seen, 2);
