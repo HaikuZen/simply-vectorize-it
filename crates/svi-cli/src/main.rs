@@ -35,6 +35,10 @@ struct Tuning {
     /// Le regioni con meno pixel di così si fondono con una vicina.
     #[arg(long, default_value_t = Options::default().min_area)]
     min_area: u32,
+    /// Con JPEG e trame, da 0 (zone piatte e lettere pulite) a 100 (volti e
+    /// sfumature fedeli, più nodi). Se manca dipende dall'immagine.
+    #[arg(long)]
+    detail: Option<u8>,
     /// Distanza massima tra curva e bordo dei pixel, da 0.1 a 10.
     #[arg(long, default_value_t = Options::default().tolerance)]
     tolerance: f64,
@@ -84,6 +88,7 @@ fn convert(input: &Path, output: &Path, engine: EngineArg, tuning: &Tuning) -> R
             let options = Options {
                 colors: tuning.colors,
                 min_area: tuning.min_area,
+                detail: tuning.detail,
                 tolerance: tuning.tolerance,
                 precision: tuning.precision,
                 group_by_color: tuning.group_by_color,

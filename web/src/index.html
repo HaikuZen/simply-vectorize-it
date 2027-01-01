@@ -93,7 +93,15 @@
               </div>
               <small>Le macchie più piccole si fondono con ciò che le circonda.</small>
             </div>
-            <small id="locked" hidden>Numero di colori e area minima ridividono l’immagine: per cambiarli elimina prima le modifiche a colori e forme.</small>
+            <div class="field">
+              <label class="check"><input type="checkbox" name="autoDetail" checked /> Dettaglio automatico</label>
+              <div class="slider">
+                <input type="range" name="detail" min="0" max="100" step="5" value="0" disabled aria-label="Dettaglio" />
+                <output for="detail"></output>
+              </div>
+              <small id="detail-note">Basso per loghi e scritte, alto per volti e illustrazioni.</small>
+            </div>
+            <small id="locked" hidden>Colori, area minima e dettaglio ridividono l’immagine: per cambiarli elimina prima le modifiche a colori e forme.</small>
             <div class="field">
               <label for="tolerance">Semplificazione delle curve</label>
               <div class="slider">
