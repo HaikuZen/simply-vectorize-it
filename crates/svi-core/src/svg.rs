@@ -53,14 +53,14 @@ impl Paint {
 }
 
 /// Colori di una sfumatura da scrivere: gli altri si ricavano da quelli accanto,
-/// con uno scarto di al più un livello su 255.
+/// con uno scarto di al più mezzo livello su 255: il solo arrotondamento.
 fn needed(colors: &[[u8; 3]]) -> Vec<usize> {
     let between = |from: usize, to: usize| {
         (from + 1..to).all(|i| {
             let t = (i - from) as f64 / (to - from) as f64;
             (0..3).all(|k| {
                 let [a, b, c] = [from, to, i].map(|i| f64::from(colors[i][k]));
-                (a + (b - a) * t - c).abs() <= 1.0
+                (a + (b - a) * t - c).abs() <= 0.5
             })
         })
     };
@@ -641,7 +641,7 @@ mod tests {
     #[test]
     fn colors_on_the_way_are_not_written() {
         let gray = |v: u8| [v; 3];
-        assert_eq!(needed(&[10, 20, 31, 40].map(gray)), [0, 3]);
+        assert_eq!(needed(&[10, 20, 31, 41].map(gray)), [0, 3]);
         assert_eq!(needed(&[10, 20, 40, 60, 60].map(gray)), [0, 1, 3, 4]);
         assert_eq!(needed(&[10, 90].map(gray)), [0, 1]);
     }
