@@ -180,12 +180,15 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
 | re-bastoni · svi | 1 | 1,18 | 6,20 | 4,51 | 0,20 | 0,9797 | – | – | 10231 | 863 | 0,0 | 0,0 |
 | re-denari · svi | 1 | 1,35 | 6,28 | 4,15 | 0,31 | 0,9817 | – | – | 8969 | 813 | 0,0 | 0,0 |
+| san-gennaro-gravel · svi | 1 | 0,98 | 5,31 | 4,63 | 0,11 | 0,9786 | – | – | 12217 | 1397 | 0,0 | 0,0 |
 | re-bastoni · vector-magic | 1 | 1,32 | 7,66 | 5,29 | 0,15 | 0,9623 | – | – | 10289 | 824 | 0,0 | 9147,1 |
 | re-denari · vector-magic | 1 | 1,55 | 8,33 | 5,06 | 0,25 | 0,9610 | – | – | 8172 | 698 | 0,0 | 11043,3 |
 | re-bastoni · vtracer | 1 | 1,74 | 7,61 | 6,52 | 0,33 | 0,9397 | – | – | 34191 | 2952 | 0,0 | 0,0 |
 | re-denari · vtracer | 1 | 1,97 | 8,92 | 6,09 | 0,44 | 0,9405 | – | – | 29345 | 2409 | 0,0 | 0,0 |
+| san-gennaro-gravel · vtracer | 1 | 2,25 | 8,84 | 8,88 | 0,66 | 0,9338 | – | – | 28898 | 2718 | 0,0 | 0,0 |
 | re-bastoni · vtracer-cutout | 1 | 1,52 | 7,86 | 5,56 | 0,33 | 0,9468 | – | – | 32293 | 2804 | 0,0 | 10307,2 |
 | re-denari · vtracer-cutout | 1 | 1,72 | 8,26 | 5,16 | 0,45 | 0,9506 | – | – | 29286 | 2300 | 0,0 | 8900,9 |
+| san-gennaro-gravel · vtracer-cutout | 1 | 1,76 | 7,53 | 6,36 | 0,66 | 0,9594 | – | – | 28166 | 2671 | 0,0 | 8210,4 |
 
 ## Tempo e memoria
 
@@ -195,19 +198,19 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 | --- | --- | --: | --: | --: |
 | svi | 48 px | 1,6 | 3,8 | 0,2 |
 | svi | 128 px | 7,5 | 19,1 | 0,8 |
-| svi | 256 px | 20,2 | 53,4 | 3,0 |
-| svi | 512 px | 59,2 | 172,2 | 12,0 |
-| svi | reali | 791,0 | 797,1 | 47,6 |
+| svi | 256 px | 20,2 | 53,7 | 3,0 |
+| svi | 512 px | 58,1 | 172,4 | 12,0 |
+| svi | reali | 786,1 | 801,9 | 47,6 |
 | vtracer | 48 px | 0,5 | 2,6 | 0,4 |
-| vtracer | 128 px | 2,0 | 11,8 | 3,2 |
-| vtracer | 256 px | 5,8 | 23,6 | 6,9 |
-| vtracer | 512 px | 19,5 | 66,7 | 10,1 |
-| vtracer | reali | 665,6 | 794,5 | 61,4 |
+| vtracer | 128 px | 1,9 | 11,8 | 3,2 |
+| vtracer | 256 px | 5,9 | 23,7 | 6,9 |
+| vtracer | 512 px | 19,7 | 71,5 | 10,1 |
+| vtracer | reali | 769,0 | 935,9 | 61,4 |
 | vtracer-cutout | 48 px | 0,5 | 2,1 | 0,4 |
-| vtracer-cutout | 128 px | 1,9 | 10,1 | 3,2 |
-| vtracer-cutout | 256 px | 5,8 | 21,4 | 6,9 |
-| vtracer-cutout | 512 px | 19,2 | 58,0 | 10,1 |
-| vtracer-cutout | reali | 586,7 | 714,4 | 61,4 |
+| vtracer-cutout | 128 px | 1,9 | 10,0 | 3,2 |
+| vtracer-cutout | 256 px | 5,8 | 21,5 | 6,9 |
+| vtracer-cutout | 512 px | 19,6 | 63,9 | 10,1 |
+| vtracer-cutout | reali | 668,6 | 854,0 | 61,4 |
 
 ## Confronto con vector-magic
 

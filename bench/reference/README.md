@@ -13,4 +13,4 @@ bench/reference/vector-magic/re-denari.svg
 
 Il benchmark li misura con le stesse metriche e confronta tutti i motori sui soli casi presenti. Basta un sottoinsieme.
 
-La cartella `vector-magic/` contiene gli SVG prodotti dal proprietario del repository con Vector Magic per le immagini reali. Le impostazioni usate non sono annotate.
+La cartella `vector-magic/` contiene gli SVG prodotti dal proprietario del repository con Vector Magic per `re-denari` e `re-bastoni`. Le impostazioni usate non sono annotate.

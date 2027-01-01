@@ -23,6 +23,18 @@
       "sha256": "252ce6947dcb1f20c761d33431a6c843b65f6fc31b7679a3b33c9fb9d08e5d83",
       "origine": "Produzione del proprietario del repository",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "san-gennaro-gravel",
+      "file": "san-gennaro-gravel.jpg",
+      "descrizione": "Logo disegnato a mano con ciclista, vulcano e scritte",
+      "categoria": "logo",
+      "larghezza": 1318,
+      "altezza": 736,
+      "formato": "JPEG 4:2:0",
+      "sha256": "5aceebb16dfd1e87e42ff581da4cca8838e75a2e70e610ac59b801db743b3acf",
+      "origine": "Produzione del proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }
