@@ -21,6 +21,7 @@ mod mixture;
 mod palette;
 mod path;
 mod primitive;
+mod radial;
 mod refine;
 mod regions;
 mod segmentation;
@@ -497,6 +498,26 @@ mod tests {
             !clear.contains("#ffffff") && !clear.contains("#010203"),
             "{clear}"
         );
+    }
+
+    #[test]
+    fn round_gradients_are_one_shape() {
+        // Una sfera e una pillola con la luce fuori centro.
+        for (flat, center) in [(1.0, [45.0, 40.0]), (2.0, [60.0, 85.0])] {
+            let ball = image(120, 120, |x, y| {
+                let (x, y) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+                if (x - 60.0).hypot((y - 60.0) * flat) > 50.0 {
+                    return WHITE;
+                }
+                let far = (x - center[0]).hypot((y - center[1]) * flat);
+                let level = |from: f64, rate: f64| (from - rate * far).round() as u8;
+                [level(250.0, 1.6), level(200.0, 1.5), level(90.0, 0.5), 255]
+            });
+            let svg = vectorize(&ball, &Options::default()).unwrap();
+            assert_eq!(svg.matches("<radialGradient").count(), 1, "{svg}");
+            assert_eq!(shapes(&svg), 2, "{svg}");
+            assert_eq!(svg.contains("gradientTransform"), flat > 1.0, "{svg}");
+        }
     }
 
     /// Cielo sfumato sopra un prato di un colore solo.

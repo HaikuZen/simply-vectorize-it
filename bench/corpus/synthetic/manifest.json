@@ -177,6 +177,30 @@
       "licenza": "MIT OR Apache-2.0"
     },
     {
+      "id": "bottone",
+      "file": "sfumature/bottone.svg",
+      "categoria": "sfumature",
+      "descrizione": "Pulsante con alone al centro e stella",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "pillola",
+      "file": "sfumature/pillola.svg",
+      "categoria": "sfumature",
+      "descrizione": "Pulsante con sfumatura ovale e centro fuori dalla forma",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "biglia",
+      "file": "sfumature/biglia.svg",
+      "categoria": "sfumature",
+      "descrizione": "Sfera lucida con riflesso chiaro e tre colori",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
       "id": "scudo",
       "file": "loghi/scudo.svg",
       "categoria": "loghi",

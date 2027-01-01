@@ -1,4 +1,4 @@
-//! Sfumature lineari dentro le regioni.
+//! Sfumature dentro le regioni.
 //!
 //! La divisione in regioni spezza una sfumatura in fasce. Qui ogni regione
 //! riceve, se serve, una sfumatura a due colori ricavata dai suoi pixel: le
@@ -6,6 +6,7 @@
 
 use crate::fit::{Point, point};
 use crate::mixture::{Blend, blend, distance, unblend};
+use crate::radial::{self, Oval};
 use crate::regions::Regions;
 
 /// Pixel interni minimi: con meno, una sfumatura non si distingue dalla grana.
@@ -15,9 +16,16 @@ const MIN_SHARE: f64 = 0.25;
 /// Lo stesso per la grafica piatta con artefatti JPEG, dove le sfumature vere
 /// sono regolari.
 const MIN_FLAT_SHARE: f64 = 0.6;
+/// Lo stesso per una sfumatura radiale, che ha più modi di imitare gli artefatti.
+const MIN_ROUND_SHARE: f64 = 0.85;
 /// Passaggio di colore minimo da un estremo all'altro, come distanza RGB: sotto,
 /// un colore piatto non si distingue.
 const MIN_PASSAGE: f64 = 7.0 / 255.0;
+/// Senza artefatti basta meno per sapere che una regione non è uniforme.
+const MIN_CLEAN_PASSAGE: f64 = 1.5 / 255.0;
+/// Pixel interni minimi di una sfumatura radiale con artefatti JPEG o trame, che
+/// in una regione piccola la imitano.
+const MIN_ROUND_PIXELS: f64 = 200.0;
 /// Gli artefatti JPEG si accumulano accanto ai bordi netti e, nella grafica
 /// piatta, sembrano sfumature: distanza in pixel da cui sono trascurabili, e
 /// contrasto da cui un bordo ne produce.
@@ -33,19 +41,53 @@ pub const RIM: f64 = 1.5;
 /// corrisponde a tre righe di pixel interni.
 const THIN: f64 = 0.6;
 
+/// Pixel esaminati per ricavare una sfumatura.
+pub const MAX_SAMPLES: usize = 2000;
+/// Colori di una sfumatura, e riduzione dell'errore che ne giustifica uno in più.
+pub const MAX_STOPS: usize = 8;
+const WORTH: f64 = 0.93;
+/// Legame tra i colori vicini di una sfumatura, in pixel. Senza, un
+/// tratto senza pixel prende un colore qualsiasi.
+pub const TIE: f64 = 0.1;
+
 /// Sfumatura tra colori opachi equidistanti, costante oltre gli estremi.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
-    pub ends: [Point; 2],
+    pub course: Course,
     pub colors: Vec<[u8; 3]>,
+}
+
+/// Dove stanno il primo e l'ultimo colore.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Course {
+    Linear([Point; 2]),
+    /// A queste distanze dal centro.
+    Radial(Oval, [f64; 2]),
+}
+
+/// Posizione e colore di un pixel.
+pub type Sample = ([f64; 2], [f64; 3]);
+
+impl Course {
+    /// Posizione di un colore nell'SVG, dove una radiale comincia dal centro.
+    pub fn offset(&self, t: f64) -> f64 {
+        match self {
+            Self::Linear(_) => t,
+            Self::Radial(_, [low, high]) => (low + (high - low) * t) / high,
+        }
+    }
 }
 
 impl Gradient {
     /// Colore in un punto, tra 0 e 1.
-    pub fn color(&self, [x, y]: [f64; 2]) -> [f64; 3] {
-        let [from, to] = self.ends;
-        let (dx, dy) = (to.x - from.x, to.y - from.y);
-        let t = ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy);
+    pub fn color(&self, at: [f64; 2]) -> [f64; 3] {
+        let t = match &self.course {
+            Course::Linear([from, to]) => {
+                let (dx, dy) = (to.x - from.x, to.y - from.y);
+                ((at[0] - from.x) * dx + (at[1] - from.y) * dy) / (dx * dx + dy * dy)
+            }
+            Course::Radial(oval, [low, high]) => (oval.distance(at) - low) / (high - low),
+        };
         let last = self.colors.len() - 1;
         let t = t.clamp(0.0, 1.0) * last as f64;
         let i = (t as usize).min(last - 1);
@@ -127,6 +169,17 @@ impl Sums {
         self.count >= MIN_PIXELS && least >= THIN
     }
 
+    fn variance(&self) -> f64 {
+        let n = self.count;
+        let color = self.color.map(|v| v / n);
+        self.square / n - dot(color, color)
+    }
+
+    /// Il colore cambia almeno quanto in un passaggio regolare di questa ampiezza.
+    fn varies(&self, passage: f64) -> bool {
+        self.variance() >= passage * passage / 12.0
+    }
+
     /// Minimi quadrati con una sola direzione per tutti i canali. `None` se un
     /// colore piatto va quasi altrettanto bene.
     pub fn slope(&self, share: f64) -> Option<Slope> {
@@ -138,7 +191,7 @@ impl Sums {
         let color = self.color.map(|v| v / n);
         let [xx, xy, yy] = self.spread();
         let cross = [0, 1].map(|i| [0, 1, 2].map(|k| self.cross[i][k] / n - center[i] * color[k]));
-        let variance = self.square / n - dot(color, color);
+        let variance = self.variance();
 
         // La riduzione dell'errore lungo `u` è (u·M·u) / (u·S·u), con S la
         // dispersione dei pixel: la migliore è un autovettore di S⁻¹·M.
@@ -181,9 +234,107 @@ pub fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// Sfumatura di ogni regione opaca che ne ha bisogno. `ringing` indica grafica
-/// piatta con artefatti JPEG.
-pub fn find(pixels: &[Blend], palette: &[[u8; 4]], regions: &Regions, ringing: bool) -> Found {
+pub fn gap(a: [f64; 3], b: [f64; 3]) -> f64 {
+    gap_sq(a, b).sqrt()
+}
+
+pub fn gap_sq(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let d = [0, 1, 2].map(|k| a[k] - b[k]);
+    dot(d, d)
+}
+
+/// Sfumatura radiale ai minimi quadrati, con il suo errore.
+pub fn radial(samples: &[Sample]) -> Option<(Gradient, f64)> {
+    let oval = radial::find(samples)?;
+    let (colors, error) = stops(samples, &radial::places(&oval, samples), TIE);
+    let course = Course::Radial(oval, oval.range(samples));
+    Some((Gradient { course, colors }, error))
+}
+
+/// Colori che servono, ai minimi quadrati, ed errore che resta.
+pub fn stops(samples: &[Sample], at: &[f64], tie: f64) -> (Vec<[u8; 3]>, f64) {
+    let mut best = profile(samples, at, 2, tie);
+    for stops in 3..=MAX_STOPS {
+        let found = profile(samples, at, stops, tie);
+        if found.1 < best.1 * WORTH {
+            best = found;
+        }
+    }
+    let colors = best.0.iter().map(|c| {
+        let [r, g, b] = c.map(|v| v as f32);
+        let [r, g, b, _] = unblend(&[r, g, b, 1.0]);
+        [r, g, b]
+    });
+    (colors.collect(), best.1)
+}
+
+/// Profilo lineare a tratti con `stops` colori equidistanti, e il suo errore.
+pub fn profile(samples: &[Sample], at: &[f64], stops: usize, tie: f64) -> (Vec<[f64; 3]>, f64) {
+    let place = |t: f64| {
+        let t = t * (stops - 1) as f64;
+        let i = (t as usize).min(stops - 2);
+        (i, t - i as f64)
+    };
+    // Equazioni normali, tridiagonali. Ogni colore è legato appena a quelli
+    // accanto: da solo, in un tratto senza pixel, diventerebbe nero. Il termine
+    // fisso evita divisioni per zero.
+    let (mut main, mut side) = (vec![1e-6 + 2.0 * tie; stops], vec![-tie; stops]);
+    (main[0], main[stops - 1]) = (1e-6 + tie, 1e-6 + tie);
+    let mut out = vec![[0.0; 3]; stops];
+    for (&t, (_, color)) in at.iter().zip(samples) {
+        let (i, f) = place(t);
+        main[i] += (1.0 - f) * (1.0 - f);
+        main[i + 1] += f * f;
+        side[i] += f * (1.0 - f);
+        for k in 0..3 {
+            out[i][k] += (1.0 - f) * color[k];
+            out[i + 1][k] += f * color[k];
+        }
+    }
+    for i in 1..stops {
+        let ratio = side[i - 1] / main[i - 1];
+        main[i] -= ratio * side[i - 1];
+        for k in 0..3 {
+            out[i][k] -= ratio * out[i - 1][k];
+        }
+    }
+    for i in (0..stops).rev() {
+        for k in 0..3 {
+            let next = if i + 1 < stops { out[i + 1][k] } else { 0.0 };
+            out[i][k] = (out[i][k] - side[i] * next) / main[i];
+        }
+    }
+    let error = at.iter().zip(samples).map(|(&t, (_, color))| {
+        let (i, f) = place(t);
+        gap_sq(
+            [0, 1, 2].map(|k| out[i][k] * (1.0 - f) + out[i + 1][k] * f),
+            *color,
+        )
+    });
+    let error = error.sum();
+    (out, error)
+}
+
+/// Tinte piatte da non scambiare per una sfumatura, anche se sono simili.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tints {
+    /// Immagine dipinta: non ce ne sono.
+    Painted,
+    Clean,
+    /// Disegno con artefatti JPEG.
+    Noisy,
+}
+
+impl Tints {
+    /// Nelle immagini pulite una sfumatura lineare fa a meno di [`TIE`].
+    pub fn tie(self) -> f64 {
+        if self == Self::Clean { 0.0 } else { TIE }
+    }
+}
+
+/// Sfumatura di ogni regione opaca che ne ha bisogno.
+pub fn find(pixels: &[Blend], palette: &[[u8; 4]], regions: &Regions, tints: Tints) -> Found {
+    let ringing = tints == Tints::Noisy;
     let (w, h) = (regions.width, regions.height);
     let labels = &regions.labels;
     // Accanto a un'altra regione il colore può essere una miscela.
@@ -235,16 +386,43 @@ pub fn find(pixels: &[Blend], palette: &[[u8; 4]], regions: &Regions, ringing: b
             point(x, y)
         });
         (colors[0] != colors[1]).then(|| Gradient {
-            ends,
+            course: Course::Linear(ends),
             colors: colors.to_vec(),
         })
     };
-    let gradients: Vec<_> = slopes.into_iter().zip(ranges).map(gradient).collect();
-    let wide = sums.iter().map(Sums::wide);
-    let even = wide
-        .zip(&gradients)
-        .map(|(wide, gradient)| wide && gradient.is_none())
+    let mut gradients: Vec<_> = slopes.into_iter().zip(ranges).map(gradient).collect();
+    let mut even: Vec<bool> = (sums.iter().zip(&gradients))
+        .map(|(sums, gradient)| sums.wide() && gradient.is_none())
         .collect();
+    // Un anello di una sfumatura radiale non ha una direzione, ma non è uniforme.
+    let (least, count) = if tints == Tints::Clean {
+        (MIN_CLEAN_PASSAGE, MIN_PIXELS)
+    } else {
+        (MIN_PASSAGE, MIN_ROUND_PIXELS)
+    };
+    let mut samples: Vec<Vec<Sample>> = vec![Vec::new(); gradients.len()];
+    let ring: Vec<bool> = (sums.iter().zip(&even))
+        .map(|(sums, &even)| even && sums.count >= count && sums.varies(least))
+        .collect();
+    for &i in &inside {
+        let region = labels[i] as usize;
+        if ring[region] {
+            samples[region].push((at(i), [0, 1, 2].map(|k| f64::from(pixels[i][k]))));
+        }
+    }
+    for (region, samples) in samples.into_iter().enumerate() {
+        let step = samples.len().div_ceil(MAX_SAMPLES).max(1);
+        let samples: Vec<Sample> = samples.into_iter().step_by(step).collect();
+        let sums = &sums[region];
+        let Some((gradient, error)) = radial(&samples) else {
+            continue;
+        };
+        let share = if ringing { MIN_ROUND_SHARE } else { share };
+        if error <= (1.0 - share) * sums.variance() * samples.len() as f64 {
+            even[region] = false;
+            gradients[region] = sums.varies(MIN_PASSAGE).then_some(gradient);
+        }
+    }
     Found { gradients, even }
 }
 
@@ -293,7 +471,7 @@ mod tests {
             areas: vec![0, (SIDE * SIDE) as u32],
             saddles: Vec::new(),
         };
-        find(&pixels, &[[0, 0, 0, 255]], &regions, false)
+        find(&pixels, &[[0, 0, 0, 255]], &regions, Tints::Clean)
             .gradients
             .swap_remove(1)
     }
@@ -305,7 +483,10 @@ mod tests {
             let along = |x: f64, y: f64| (x - 20.0) * cos + (y - 20.0) * sin;
             let color = |t: f64| [120.0 + 2.0 * t, 130.0 - t, 90.0];
             let found = whole(|x, y| color(along(x, y))).unwrap();
-            for (end, got) in found.ends.iter().zip(&found.colors) {
+            let Course::Linear(ends) = &found.course else {
+                panic!("{found:?}");
+            };
+            for (end, got) in ends.iter().zip(&found.colors) {
                 for (a, b) in color(along(end.x, end.y)).into_iter().zip(*got) {
                     assert!((a - f64::from(b)).abs() < 1.1, "{turn}: {found:?}");
                 }
