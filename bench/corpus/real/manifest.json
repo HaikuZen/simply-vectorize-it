@@ -95,6 +95,30 @@
       "sha256": "87c1b1f4e76dcaf535176df4846b02016306d742a89cfab73b51d08497225761",
       "origine": "Generata con Gemini dal proprietario del repository",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "lago-inverno",
+      "file": "lago-inverno.jpg",
+      "descrizione": "Manifesto invernale con titolo ombreggiato sopra un cielo chiaro",
+      "categoria": "illustrazione",
+      "larghezza": 864,
+      "altezza": 1152,
+      "formato": "JPEG 4:2:0",
+      "sha256": "aaef0be33dc3558ee06ca8653b38298cfcb708680ddf0832f6b2e8f7208c6889",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "lago-notte",
+      "file": "lago-notte.jpg",
+      "descrizione": "Manifesto notturno con titolo bianco sopra un cielo scuro",
+      "categoria": "illustrazione",
+      "larghezza": 864,
+      "altezza": 1152,
+      "formato": "JPEG 4:2:0",
+      "sha256": "7d8c9b9f58adef5a3c346839ce4c2bff41a7f6c569914a1e4d04dcc4199cb23e",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }

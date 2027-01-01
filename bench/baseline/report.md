@@ -183,6 +183,8 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
 | caffe-aurora · svi | 1 | 0,30 | 2,01 | 3,32 | 0,09 | 0,9965 | 0,01 | – | – | 797 | 81 | 0,0 | 0,0 |
 | faro-rosso · svi | 1 | 2,73 | 6,76 | 3,27 | 1,47 | 0,8478 | 2,45 | – | – | 49248 | 3570 | 0,0 | 99,9 |
+| lago-inverno · svi | 1 | 2,37 | 6,90 | 3,47 | 1,07 | 0,9054 | 0,37 | – | – | 56751 | 4270 | 0,0 | 0,0 |
+| lago-notte · svi | 1 | 2,09 | 5,88 | 3,43 | 1,08 | 0,9110 | 2,45 | – | – | 42064 | 2929 | 0,0 | 0,0 |
 | lago-sereno · svi | 1 | 2,47 | 7,02 | 3,64 | 1,02 | 0,8893 | 1,19 | – | – | 44333 | 3068 | 0,0 | 0,0 |
 | marmellata · svi | 1 | 2,48 | 6,91 | 3,36 | 1,20 | 0,8920 | 1,14 | – | – | 39077 | 2923 | 0,0 | 7,3 |
 | re-bastoni · svi | 1 | 1,18 | 6,22 | 4,52 | 0,19 | 0,9806 | 0,10 | – | – | 13097 | 899 | 0,0 | 0,0 |
@@ -193,6 +195,8 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 | re-denari · vector-magic | 1 | 1,55 | 8,33 | 5,06 | 0,25 | 0,9610 | 0,14 | – | – | 8172 | 698 | 0,0 | 11043,3 |
 | caffe-aurora · vtracer | 1 | 0,64 | 2,10 | 6,04 | 0,27 | 0,9821 | 0,01 | – | – | 2927 | 308 | 0,0 | 0,0 |
 | faro-rosso · vtracer | 1 | 4,13 | 12,19 | 4,05 | 4,31 | 0,8210 | 0,87 | – | – | 120189 | 8376 | 0,0 | 0,0 |
+| lago-inverno · vtracer | 1 | 6,07 | 14,95 | 4,50 | 7,95 | 0,8508 | 0,11 | – | – | 98716 | 6761 | 0,0 | 0,0 |
+| lago-notte · vtracer | 1 | 9,05 | 34,46 | 5,55 | 11,69 | 0,7948 | 0,89 | – | – | 70332 | 4614 | 0,0 | 0,0 |
 | lago-sereno · vtracer | 1 | 8,71 | 34,87 | 4,68 | 13,66 | 0,8266 | 0,28 | – | – | 105131 | 6595 | 0,0 | 0,0 |
 | marmellata · vtracer | 1 | 3,09 | 9,32 | 4,14 | 1,57 | 0,8496 | 0,06 | – | – | 96668 | 8079 | 0,0 | 0,0 |
 | re-bastoni · vtracer | 1 | 1,74 | 7,61 | 6,52 | 0,33 | 0,9397 | 0,09 | – | – | 34191 | 2952 | 0,0 | 0,0 |
@@ -201,6 +205,8 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 | via-di-citta · vtracer | 1 | 3,77 | 10,04 | 3,85 | 3,19 | 0,7925 | 0,12 | – | – | 185800 | 13129 | 0,0 | 0,0 |
 | caffe-aurora · vtracer-cutout | 1 | 0,55 | 2,09 | 4,74 | 0,26 | 0,9877 | 0,01 | – | – | 5171 | 298 | 0,0 | 1787,5 |
 | faro-rosso · vtracer-cutout | 1 | 4,71 | 14,63 | 4,87 | 4,34 | 0,7326 | 0,86 | – | – | 96562 | 7515 | 0,0 | 23427,2 |
+| lago-inverno · vtracer-cutout | 1 | 6,31 | 14,67 | 4,90 | 7,98 | 0,8105 | 0,11 | – | – | 75212 | 6195 | 0,0 | 18570,2 |
+| lago-notte · vtracer-cutout | 1 | 9,39 | 34,46 | 6,33 | 11,70 | 0,7603 | 0,88 | – | – | 58025 | 4212 | 0,0 | 13731,0 |
 | lago-sereno · vtracer-cutout | 1 | 9,21 | 34,91 | 5,54 | 13,72 | 0,7638 | 0,27 | – | – | 77074 | 5843 | 0,0 | 18275,6 |
 | marmellata · vtracer-cutout | 1 | 3,29 | 10,86 | 4,41 | 1,66 | 0,8324 | 0,06 | – | – | 87344 | 7428 | 0,0 | 22886,8 |
 | re-bastoni · vtracer-cutout | 1 | 1,52 | 7,86 | 5,56 | 0,33 | 0,9468 | 0,09 | – | – | 32293 | 2804 | 0,0 | 10307,2 |
@@ -214,21 +220,21 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
-| svi | 48 px | 1,9 | 10,5 | 0,3 |
-| svi | 128 px | 10,6 | 50,3 | 0,8 |
-| svi | 256 px | 39,1 | 126,8 | 3,3 |
-| svi | 512 px | 135,8 | 285,3 | 13,0 |
-| svi | reali | 989,0 | 2258,3 | 59,1 |
-| vtracer | 48 px | 0,5 | 2,6 | 0,8 |
-| vtracer | 128 px | 2,0 | 16,6 | 3,2 |
-| vtracer | 256 px | 6,1 | 50,1 | 6,9 |
-| vtracer | 512 px | 19,5 | 152,1 | 27,3 |
-| vtracer | reali | 754,2 | 3814,1 | 200,4 |
+| svi | 48 px | 2,0 | 10,5 | 0,3 |
+| svi | 128 px | 10,6 | 50,6 | 0,8 |
+| svi | 256 px | 39,3 | 127,1 | 3,3 |
+| svi | 512 px | 138,8 | 289,8 | 13,0 |
+| svi | reali | 1855,7 | 2297,9 | 59,1 |
+| vtracer | 48 px | 0,5 | 2,7 | 0,8 |
+| vtracer | 128 px | 2,0 | 16,9 | 3,2 |
+| vtracer | 256 px | 6,3 | 57,7 | 6,9 |
+| vtracer | 512 px | 20,0 | 178,9 | 27,3 |
+| vtracer | reali | 1076,4 | 4687,2 | 200,4 |
 | vtracer-cutout | 48 px | 0,6 | 2,3 | 0,8 |
-| vtracer-cutout | 128 px | 2,1 | 13,6 | 3,2 |
-| vtracer-cutout | 256 px | 6,1 | 44,6 | 6,9 |
-| vtracer-cutout | 512 px | 20,1 | 147,8 | 27,3 |
-| vtracer-cutout | reali | 656,5 | 3388,1 | 200,4 |
+| vtracer-cutout | 128 px | 2,1 | 13,8 | 3,2 |
+| vtracer-cutout | 256 px | 6,2 | 52,4 | 6,9 |
+| vtracer-cutout | 512 px | 20,5 | 175,8 | 27,3 |
+| vtracer-cutout | reali | 923,6 | 3516,4 | 200,4 |
 
 ## Confronto con vector-magic
 
