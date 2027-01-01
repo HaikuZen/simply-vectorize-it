@@ -33,7 +33,7 @@ export function stats(svg: string): Stats {
   }
   const fills = svg.matchAll(/ fill="(#[^"]+)"(?: fill-opacity="([^"]+)")?/g);
   const colors = new Set(Array.from(fills, ([, color, alpha]) => `${color}/${alpha ?? 1}`));
-  const gradients = svg.match(/<linearGradient\b/g)?.length ?? 0;
+  const gradients = svg.match(/<(linear|radial)Gradient\b/g)?.length ?? 0;
   return { shapes, nodes, colors: colors.size, gradients };
 }
 

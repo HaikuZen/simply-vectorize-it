@@ -6,8 +6,9 @@ use std::fmt::Write as _;
 
 use crate::Options;
 use crate::fit::{Curve, Point, Segment};
-use crate::gradient::Gradient;
+use crate::gradient::{Course, Gradient};
 use crate::path::Pen;
+use crate::radial::Oval;
 use crate::regions::Regions;
 use crate::topology::{OUTSIDE, Step, Topology};
 
@@ -461,32 +462,49 @@ impl Format {
 
     /// Coordinate dell'immagine, non della forma: così un tratto e la forma che lo
     /// copre hanno la stessa sfumatura.
+    /// Cerchio dell'ultimo colore; un ovale è un cerchio ruotato e schiacciato.
+    fn circle(&self, oval: &Oval, far: f64) -> String {
+        let [x, y] = oval.center.map(|v| self.number(v));
+        let ([long, short], angle) = oval.axes();
+        let r = self.number(long * far);
+        if oval.bend == [0.0; 2] {
+            return format!("cx=\"{x}\" cy=\"{y}\" r=\"{r}\"");
+        }
+        let (angle, ratio) = (self.number(angle), (short / long * 1e4).round() / 1e4);
+        format!(
+            "cx=\"0\" cy=\"0\" r=\"{r}\" gradientTransform=\"translate({x} {y})rotate({angle})scale(1 {ratio})\""
+        )
+    }
+
     fn gradients(&self, out: &mut String, gradients: &[Option<Gradient>]) {
         if gradients.iter().all(Option::is_none) {
             return;
         }
         out.push_str("<defs>\n");
         for (region, gradient) in gradients.iter().enumerate() {
-            let Some(Gradient {
-                ends: [a, b],
-                colors,
-            }) = gradient
-            else {
+            let Some(Gradient { course, colors }) = gradient else {
                 continue;
             };
-            let [x1, y1, x2, y2] = [a.x, a.y, b.x, b.y].map(|v| self.number(v));
             let last = colors.len() - 1;
             let mut stops = String::new();
             for i in needed(colors) {
-                let offset = match i as f64 / last as f64 {
+                let offset = match course.offset(i as f64 / last as f64) {
                     0.0 => String::new(),
                     at => format!(" offset=\"{}\"", (at * 1000.0).round() / 1000.0),
                 };
                 let _ = write!(stops, "<stop{offset} stop-color=\"{}\"/>", hex(colors[i]));
             }
+            let (name, place) = match course {
+                Course::Linear([a, b]) => {
+                    let [x1, y1, x2, y2] = [a.x, a.y, b.x, b.y].map(|v| self.number(v));
+                    let place = format!("x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\"");
+                    ("linear", place)
+                }
+                Course::Radial(oval, [_, far]) => ("radial", self.circle(oval, *far)),
+            };
             let _ = writeln!(
                 out,
-                "<linearGradient id=\"g{region}\" gradientUnits=\"userSpaceOnUse\" x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\">{stops}</linearGradient>"
+                "<{name}Gradient id=\"g{region}\" gradientUnits=\"userSpaceOnUse\" {place}>{stops}</{name}Gradient>"
             );
         }
         out.push_str("</defs>\n");

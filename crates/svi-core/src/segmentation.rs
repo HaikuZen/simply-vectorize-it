@@ -7,8 +7,8 @@
 use std::collections::BTreeMap;
 
 use crate::color::{distance_sq, even_darks, perceptual};
-use crate::fusion::{self, Fusion, Tints};
-use crate::gradient::{self, Found, Gradient};
+use crate::fusion::{self, Fusion};
+use crate::gradient::{self, Found, Gradient, Tints};
 use crate::mixture::{Blend, blend, unblend};
 use crate::palette::Indexed;
 use crate::regions::{self, Regions};
@@ -203,8 +203,7 @@ impl Segmentation {
             Some(0) => Tints::Noisy,
             Some(_) => Tints::Painted,
         };
-        let ringing = tints == Tints::Noisy;
-        let found = gradient::find(&pixels, &indexed.palette, &regions, ringing);
+        let found = gradient::find(&pixels, &indexed.palette, &regions, tints);
         let fusion = fusion::fuse(&pixels, &indexed.palette, &regions, &found, tints);
         Ok(Self {
             pixels,

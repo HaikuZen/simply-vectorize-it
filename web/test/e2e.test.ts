@@ -235,6 +235,14 @@ test("il dettaglio si sceglie da solo e si può cambiare", async () => {
   await page.waitForFunction(
     () => document.querySelector("output[for=detail]")!.textContent === "auto: 70",
   );
+  // Le sfumature prenderebbero il posto di quasi tutti i colori da contare.
+  const shaded = await text("#status");
+  await page.uncheck("[name=gradients]");
+  await page.waitForFunction(
+    (before) => /Convertita/.test(document.getElementById("status")!.textContent!) &&
+      document.getElementById("status")!.textContent !== before,
+    shaded,
+  );
   const colors = async () => Number(/(\d+) colori/.exec(await text("#status"))![1]);
   const rich = await colors();
   await page.uncheck("[name=autoDetail]");
@@ -247,6 +255,22 @@ test("il dettaglio si sceglie da solo e si può cambiare", async () => {
     before,
   );
   assert.ok((await colors()) < rich);
+  await page.check("[name=gradients]");
+  clean();
+});
+
+test("una sfera sfumata è una forma sola", async () => {
+  const ball = bmp(120, 120, (x, y) => {
+    if (Math.hypot(x - 59.5, y - 59.5) > 50) return 0xffffff;
+    const far = Math.hypot(x - 45, y - 40);
+    return ((250 - 1.6 * far) << 16) | ((200 - 1.5 * far) << 8) | (90 - 0.5 * far);
+  });
+  await open("sfera.bmp", ball);
+  await status(/^2 forme.*1 sfumature/);
+  assert.match((await download()).svg, /<radialGradient/);
+  // Si seleziona tutta insieme.
+  await tap("#source", 60, 60);
+  assert.match(await text("#selected"), /7\.?[89]\d\d px/);
   clean();
 });
 

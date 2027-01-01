@@ -35,11 +35,11 @@ test("zoom e spostamento restano entro i limiti", () => {
 
 test("le statistiche contano forme, nodi e colori", () => {
   const svg =
-    '<svg><defs><linearGradient id="g1"><stop stop-color="#000000"/></linearGradient></defs>' +
+    '<svg><defs><linearGradient id="g1"><stop stop-color="#000000"/></linearGradient><radialGradient id="g2"/></defs>' +
     '<rect width="9" height="9" fill="#ffffff"/>' +
     '<path fill="#ff0000" d="M0 0L9 0L9 9Z"/>' +
     '<circle cx="4" cy="4" r="2" fill="url(#g1)"/></svg>';
-  assert.deepEqual(stats(svg), { shapes: 3, nodes: 10, colors: 2, gradients: 1 });
+  assert.deepEqual(stats(svg), { shapes: 3, nodes: 10, colors: 2, gradients: 2 });
 });
 
 test("un comando può valere per più segmenti, e un tratto sotto le giunture non è una forma", () => {

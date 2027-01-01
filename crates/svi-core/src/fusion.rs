@@ -7,8 +7,11 @@
 use std::collections::BTreeMap;
 
 use crate::fit::point;
-use crate::gradient::{Found, Gradient, RIM, SHARP, Sums, dot};
-use crate::mixture::{Blend, blend, distance, unblend};
+use crate::gradient::{
+    Course, Found, Gradient, MAX_SAMPLES, RIM, SHARP, Sample, Sums, Tints, gap, gap_sq, radial,
+    stops,
+};
+use crate::mixture::{Blend, blend, distance};
 use crate::regions::Regions;
 
 /// Salto medio lungo il confine, come distanza RGB, oltre il quale due regioni
@@ -31,14 +34,9 @@ const MAX_STEP: f64 = 5.0 / 255.0;
 const GRAIN: f64 = 1.5;
 /// Una coppia con meno pixel non basta a stimare una sfumatura.
 const MIN_PIXELS: usize = 30;
-/// Pixel esaminati per ogni coppia.
-const MAX_SAMPLES: usize = 2000;
-/// Colori di una sfumatura, e riduzione dell'errore che ne giustifica uno in più.
-const MAX_STOPS: usize = 8;
-const WORTH: f64 = 0.93;
-/// Legame tra i colori vicini di una sfumatura, in pixel. Le immagini pulite ne
-/// fanno a meno.
-const TIE: f64 = 0.1;
+
+/// Riduzione dell'errore che giustifica una sfumatura radiale.
+const BETTER: f64 = 0.7;
 
 /// Regioni da disegnare come una sola.
 pub struct Fusion {
@@ -47,8 +45,6 @@ pub struct Fusion {
     /// Sfumatura comune di ogni gruppo con più regioni, alla sua radice.
     pub gradients: Vec<Option<Gradient>>,
 }
-
-type Sample = ([f64; 2], [f64; 3]);
 
 /// Tratto del confine tra due regioni in una zona dell'immagine.
 #[derive(Default)]
@@ -61,7 +57,7 @@ struct Seam {
 }
 
 struct Field<'a> {
-    /// [`TIE`], oppure zero.
+    /// Vedi [`Tints::tie`].
     tie: f64,
     pixels: &'a [Blend],
     width: usize,
@@ -79,16 +75,6 @@ struct Field<'a> {
     gradients: Vec<Option<Gradient>>,
 }
 
-/// Tinte piatte da non scambiare per una sfumatura, anche se sono simili.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tints {
-    /// Immagine dipinta: non ce ne sono.
-    Painted,
-    Clean,
-    /// Disegno con artefatti JPEG.
-    Noisy,
-}
-
 pub fn fuse(
     pixels: &[Blend],
     palette: &[[u8; 4]],
@@ -102,7 +88,7 @@ pub fn fuse(
     let colors: Vec<Blend> = palette.iter().map(|&c| blend(c)).collect();
     let flat = |r: u32| &colors[usize::from(regions.colors[r as usize])];
     let mut field = Field {
-        tie: if tints == Tints::Clean { 0.0 } else { TIE },
+        tie: tints.tie(),
         pixels,
         width: w,
         flat: (0..count as u32)
@@ -238,15 +224,20 @@ impl Field<'_> {
             .step_by(total.div_ceil(MAX_SAMPLES))
             .map(|&i| self.sample(i as usize))
             .collect();
-        let Some(gradient) = common(&samples, self.tie) else {
+        let Some((gradient, error)) = linear(&samples, self.tie) else {
             return;
         };
-        if ![a, b].into_iter().all(|r| self.fits(r, &gradient)) {
-            return;
-        }
-        let Some(around) = self.around(a as u32, b as u32, &gradient) else {
+        let (a, b) = (a as u32, b as u32);
+        let Some((gradient, around)) = self.suits(a, b, gradient).or_else(|| {
+            let (gradient, found) = radial(&samples)?;
+            if found >= error * BETTER {
+                return None;
+            }
+            self.suits(a, b, gradient)
+        }) else {
             return;
         };
+        let (a, b) = (a as usize, b as usize);
         let (mut large, mut small) = (
             std::mem::take(&mut self.inside[a]),
             std::mem::take(&mut self.inside[b]),
@@ -263,6 +254,13 @@ impl Field<'_> {
         self.gradients[a] = Some(gradient);
         self.gradients[b] = None;
         self.roots[b] = a as u32;
+    }
+
+    /// La sfumatura con i tratti di confine che restano, se va bene per due gruppi.
+    fn suits(&mut self, a: u32, b: u32, gradient: Gradient) -> Option<(Gradient, Vec<u32>)> {
+        let fits = [a, b].iter().all(|&r| self.fits(r as usize, &gradient));
+        let around = fits.then(|| self.around(a, b, &gradient))??;
+        Some((gradient, around))
     }
 
     /// Tratti di confine dei due gruppi uniti, se nessuno diventa un gradino.
@@ -306,17 +304,8 @@ impl Field<'_> {
     }
 }
 
-fn gap(a: [f64; 3], b: [f64; 3]) -> f64 {
-    gap_sq(a, b).sqrt()
-}
-
-fn gap_sq(a: [f64; 3], b: [f64; 3]) -> f64 {
-    let d = [0, 1, 2].map(|k| a[k] - b[k]);
-    dot(d, d)
-}
-
-/// Sfumatura ai minimi quadrati, con il numero di colori che serve.
-fn common(samples: &[Sample], tie: f64) -> Option<Gradient> {
+/// Sfumatura lineare ai minimi quadrati, con il suo errore.
+fn linear(samples: &[Sample], tie: f64) -> Option<(Gradient, f64)> {
     let mut sums = Sums::default();
     for &(at, color) in samples {
         sums.add(at, color);
@@ -326,79 +315,19 @@ fn common(samples: &[Sample], tie: f64) -> Option<Gradient> {
     let low = along.iter().copied().fold(f64::INFINITY, f64::min) - RIM;
     let high = along.iter().copied().fold(f64::NEG_INFINITY, f64::max) + RIM;
     let at: Vec<f64> = along.iter().map(|t| (t - low) / (high - low)).collect();
-    let mut best: Option<(Vec<[f64; 3]>, f64)> = None;
-    for stops in 2..=MAX_STOPS {
-        let found = profile(samples, &at, stops, tie);
-        if best.as_ref().is_none_or(|b| found.1 < b.1 * WORTH) {
-            best = Some(found);
-        }
-    }
-    let (best, _) = best?;
-    let colors = best.iter().map(|c| {
-        let [r, g, b] = c.map(|v| v as f32);
-        let [r, g, b, _] = unblend(&[r, g, b, 1.0]);
-        [r, g, b]
+    let (colors, error) = stops(samples, &at, tie);
+    let ends = [low, high].map(|t| {
+        let [x, y] = slope.at(t);
+        point(x, y)
     });
-    Some(Gradient {
-        ends: [low, high].map(|t| {
-            let [x, y] = slope.at(t);
-            point(x, y)
-        }),
-        colors: colors.collect(),
-    })
-}
-
-/// Profilo lineare a tratti con `stops` colori equidistanti, e il suo errore.
-fn profile(samples: &[Sample], at: &[f64], stops: usize, tie: f64) -> (Vec<[f64; 3]>, f64) {
-    let place = |t: f64| {
-        let t = t * (stops - 1) as f64;
-        let i = (t as usize).min(stops - 2);
-        (i, t - i as f64)
-    };
-    // Equazioni normali, tridiagonali. Ogni colore è legato appena a quelli
-    // accanto: da solo, in un tratto senza pixel, diventerebbe nero. Il termine
-    // fisso evita divisioni per zero.
-    let (mut main, mut side) = (vec![1e-6 + 2.0 * tie; stops], vec![-tie; stops]);
-    (main[0], main[stops - 1]) = (1e-6 + tie, 1e-6 + tie);
-    let mut out = vec![[0.0; 3]; stops];
-    for (&t, (_, color)) in at.iter().zip(samples) {
-        let (i, f) = place(t);
-        main[i] += (1.0 - f) * (1.0 - f);
-        main[i + 1] += f * f;
-        side[i] += f * (1.0 - f);
-        for k in 0..3 {
-            out[i][k] += (1.0 - f) * color[k];
-            out[i + 1][k] += f * color[k];
-        }
-    }
-    for i in 1..stops {
-        let ratio = side[i - 1] / main[i - 1];
-        main[i] -= ratio * side[i - 1];
-        for k in 0..3 {
-            out[i][k] -= ratio * out[i - 1][k];
-        }
-    }
-    for i in (0..stops).rev() {
-        for k in 0..3 {
-            let next = if i + 1 < stops { out[i + 1][k] } else { 0.0 };
-            out[i][k] = (out[i][k] - side[i] * next) / main[i];
-        }
-    }
-    let error = at.iter().zip(samples).map(|(&t, (_, color))| {
-        let (i, f) = place(t);
-        gap_sq(
-            [0, 1, 2].map(|k| out[i][k] * (1.0 - f) + out[i + 1][k] * f),
-            *color,
-        )
-    });
-    let error = error.sum();
-    (out, error)
+    let course = Course::Linear(ends);
+    Some((Gradient { course, colors }, error))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gradient;
+    use crate::gradient::{self, MAX_STOPS, TIE, profile};
     use crate::palette::Indexed;
     use crate::regions;
 
@@ -417,7 +346,7 @@ mod tests {
         };
         let regions = regions::segment(&mut indexed, SIDE, SIDE, 0);
         let palette = &indexed.palette;
-        let found = gradient::find(&pixels, palette, &regions, tints == Tints::Noisy);
+        let found = gradient::find(&pixels, palette, &regions, tints);
         fuse(&pixels, palette, &regions, &found, tints)
     }
 
@@ -480,7 +409,7 @@ mod tests {
                 field.roots[3] = 1;
             }
             let moved = Gradient {
-                ends: [point(0.0, 0.0), point(0.0, 20.0)],
+                course: Course::Linear([point(0.0, 0.0), point(0.0, 20.0)]),
                 colors: vec![[128; 3], [170; 3]],
             };
             field.around(1, 2, &moved)
