@@ -174,7 +174,8 @@ pub fn fit_all(
                 .then(|| Samples::new(edges.trace(chain), chain.ends.is_none(), tolerance, parts))
         })
         .collect();
-    let mut nodes = place_nodes(topology, &strands, &traced, width, height);
+    let meets = meetings(topology, &strands, &traced);
+    let mut nodes = place_nodes(topology, &meets, width, height);
     let mut curves: Vec<Option<Curve>> = vec![None; topology.chains.len()];
     let mut samples: Vec<Option<Samples>> = topology.chains.iter().map(|_| None).collect();
     for (strand, traced) in strands.iter().zip(traced) {
@@ -190,7 +191,7 @@ pub fn fit_all(
             samples[i] = traced;
         } else if let Some(samples) = &traced {
             let curve = fit_free(chain, samples, ends);
-            strand.split(&curve, &mut nodes, &mut curves);
+            strand.split(&curve, &meets, &mut nodes, &mut curves);
         }
     }
     // Ogni catena appartiene a un filo.
@@ -406,42 +407,56 @@ fn end_line(samples: &Samples, at_start: bool) -> Option<Line> {
         .next()
 }
 
-fn place_nodes(
-    topology: &Topology,
-    strands: &[Strand],
-    samples: &[Option<Samples>],
-    width: u32,
-    height: u32,
-) -> Vec<Point> {
-    // Equazioni normali della distanza al quadrato dalle rette che arrivano.
-    let mut system = vec![[0.0f64; 5]; topology.nodes.len()];
+/// Distanza al quadrato dalle rette che arrivano in un nodo, in funzione dello
+/// spostamento dal reticolo: coefficienti di x², xy, y², e di x e y.
+#[derive(Clone, Copy)]
+pub struct Meeting([f64; 5]);
+
+impl Meeting {
+    /// Un peso leggero sul reticolo decide quando le rette non bastano.
+    const NONE: Self = Self([0.05, 0.0, 0.05, 0.0, 0.0]);
+
+    fn add(&mut self, line: &Line, node: Vertex) {
+        let normal = point(-line.direction.y, line.direction.x);
+        let k = normal.dot(line.origin - from_vertex(node));
+        let s = &mut self.0;
+        s[0] += normal.x * normal.x;
+        s[1] += normal.x * normal.y;
+        s[2] += normal.y * normal.y;
+        s[3] += normal.x * k;
+        s[4] += normal.y * k;
+    }
+
+    /// A meno di una costante.
+    pub fn distance(&self, shift: Point) -> f64 {
+        let [xx, xy, yy, x, y] = self.0;
+        let Point { x: a, y: b } = shift;
+        xx * a * a + 2.0 * xy * a * b + yy * b * b - 2.0 * (x * a + y * b)
+    }
+}
+
+fn meetings(topology: &Topology, strands: &[Strand], samples: &[Option<Samples>]) -> Vec<Meeting> {
+    let mut meets = vec![Meeting::NONE; topology.nodes.len()];
     for (strand, samples) in strands.iter().zip(samples) {
         let (Some(ends), Some(samples)) = (strand.chain.ends, samples) else {
             continue;
         };
         for (end, at_start) in ends.into_iter().zip([true, false]) {
             if let Some(line) = end_line(samples, at_start) {
-                let normal = point(-line.direction.y, line.direction.x);
-                let origin = line.origin - from_vertex(topology.nodes[end as usize]);
-                let k = normal.dot(origin);
-                let s = &mut system[end as usize];
-                s[0] += normal.x * normal.x;
-                s[1] += normal.x * normal.y;
-                s[2] += normal.y * normal.y;
-                s[3] += normal.x * k;
-                s[4] += normal.y * k;
+                meets[end as usize].add(&line, topology.nodes[end as usize]);
             }
         }
     }
+    meets
+}
+
+fn place_nodes(topology: &Topology, meets: &[Meeting], width: u32, height: u32) -> Vec<Point> {
     topology
         .nodes
         .iter()
-        .zip(system)
-        .map(|(&(x, y), [mut xx, xy, mut yy, bx, by])| {
+        .zip(meets)
+        .map(|(&(x, y), &Meeting([xx, xy, yy, bx, by]))| {
             let lattice = from_vertex((x, y));
-            // Un peso leggero sul reticolo decide quando le rette non bastano.
-            xx += 0.05;
-            yy += 0.05;
             // Sul bordo dell'immagine il nodo può solo scorrere lungo il lato.
             let shift = if x == 0 || x == width {
                 point(0.0, by / yy)

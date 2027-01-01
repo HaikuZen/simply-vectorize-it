@@ -6,12 +6,15 @@
 //! confini forti, questi si adattano come un solo filo, che si divide dopo; il
 //! confine debole finisce sul filo già disegnato.
 
-use crate::edge::Edges;
-use crate::fit::{Curve, Point, Segment, bezier, point};
+use crate::edge::{Edges, Trace};
+use crate::fit::{Curve, Meeting, Point, Segment, bezier, fit_line, point};
 use crate::topology::{Chain, OUTSIDE, Step, Topology, Vertex};
 
 /// Contrasto massimo del confine debole rispetto al meno forte degli altri due.
 const WEAK: f32 = 0.5;
+/// Sotto questo rapporto il confine debole quasi non si vede, e la forma attorno
+/// al nodo non conta.
+const FAINT: f32 = 0.2;
 /// Punti provati su una curva per trovare quello più vicino a un nodo.
 const PROBES: usize = 24;
 /// Lunghezza minima di una curva rispetto ai lati del reticolo che segue, e
@@ -20,6 +23,8 @@ const SHORTEST: f64 = 0.5;
 const SLACK: f64 = 2.0;
 /// Lati del reticolo da cui si ricava la direzione del contorno in un nodo.
 const AHEAD: usize = 3;
+/// Distanza oltre la quale un nodo non si allontana volentieri dal reticolo.
+const ASTRAY: f64 = 1.5;
 
 /// Una o più catene da adattare insieme.
 pub struct Strand {
@@ -40,26 +45,32 @@ impl Strand {
 /// Fili di tutto il disegno, in un ordine in cui ognuno finisce su nodi fissi o
 /// su fili precedenti.
 pub fn strands(topology: &Topology, edges: &Edges) -> Vec<Strand> {
-    let mut through = if edges.noisy() {
+    let count = topology.nodes.len();
+    let (mut through, gaps) = if edges.noisy() {
         passages(topology, edges)
     } else {
         // Nelle immagini pulite i nodi si collocano già bene dai campioni.
-        vec![None; topology.nodes.len()]
+        (vec![None; count], vec![0.0; count])
     };
-    let mut strands = link(topology, &through);
-    let mut order = sort(&strands, topology.nodes.len());
-    if order.len() < strands.len() {
-        // Fili che finiscono l'uno sull'altro: restano catene separate.
-        let mut sorted = vec![false; strands.len()];
-        order.iter().for_each(|&i| sorted[i] = true);
-        for (strand, _) in strands.iter().zip(&sorted).filter(|(_, s)| !**s) {
-            for &(_, node) in &strand.passed {
-                through[node as usize] = None;
+    let mut round = 0;
+    let (strands, order) = loop {
+        let strands = link(topology, &through);
+        let (order, tangled) = sort(&strands, count);
+        if tangled.is_empty() {
+            break (strands, order);
+        }
+        // Fili che finiscono l'uno sull'altro: ognuno rinuncia al passaggio meno
+        // dritto, e se non basta a tutti.
+        round += 1;
+        for i in tangled {
+            let nodes = strands[i].passed.iter().map(|p| p.1 as usize);
+            if round > ROUNDS {
+                nodes.for_each(|n| through[n] = None);
+            } else if let Some(worst) = nodes.max_by(|&a, &b| gaps[a].total_cmp(&gaps[b])) {
+                through[worst] = None;
             }
         }
-        strands = link(topology, &through);
-        order = sort(&strands, topology.nodes.len());
-    }
+    };
     let mut strands: Vec<Option<Strand>> = strands.into_iter().map(Some).collect();
     order
         .into_iter()
@@ -67,11 +78,50 @@ pub fn strands(topology: &Topology, edges: &Edges) -> Vec<Strand> {
         .collect()
 }
 
+/// Tentativi di sciogliere i fili che dipendono l'uno dall'altro.
+const ROUNDS: usize = 8;
+
+/// Campioni usati per la retta di un tratto, e quelli che devono starci oltre il
+/// nodo. I più vicini al nodo sono confusi dal terzo colore.
+const LINE: std::ops::RangeInclusive<usize> = 4..=10;
+const BEYOND: usize = 3;
+const CONFUSED: usize = 1;
+/// Scarto dei campioni dalla propria retta e da quella del tratto che prosegue,
+/// in pixel.
+const STRAIGHT: f64 = 0.2;
+const ALIGNED: f64 = 0.9;
+
+/// Quanto un tratto prosegue nell'altro: scarto dell'uno dalla retta
+/// dell'altro. I campioni si allontanano dal nodo.
+fn departure(a: &[Point], b: &[Point]) -> f64 {
+    let past = |line: &[Point], other: &[Point]| {
+        let line = line.get(CONFUSED..).unwrap_or_default();
+        let fit = LINE
+            .rev()
+            .filter(|&m| m <= line.len())
+            .filter_map(|m| Some((m, fit_line(line[..m].iter().copied())?)))
+            .find(|(m, fit)| fit.error <= STRAIGHT * STRAIGHT * *m as f64);
+        let other: Vec<Point> = other.iter().copied().skip(CONFUSED).take(BEYOND).collect();
+        let (Some((m, fit)), true) = (fit, other.len() > 1) else {
+            return f64::INFINITY;
+        };
+        // Dall'altra parte del nodo, non di nuovo lungo lo stesso tratto.
+        let ahead = line[m - 1] - line[0];
+        if (other[other.len() - 1] - other[0]).dot(ahead) >= 0.0 {
+            return f64::INFINITY;
+        }
+        let gap = |p: &Point| (*p - fit.origin).cross(fit.direction).powi(2);
+        (other.iter().map(gap).sum::<f64>() / other.len() as f64).sqrt()
+    };
+    past(a, b).min(past(b, a))
+}
+
 /// Estremo di una catena: indice, e se è quello iniziale.
 type End = (u32, bool);
 
-/// Per ogni nodo, i due estremi che proseguono l'uno nell'altro.
-fn passages(topology: &Topology, edges: &Edges) -> Vec<Option<[End; 2]>> {
+/// Per ogni nodo, i due estremi che proseguono l'uno nell'altro, e di quanto si
+/// scostano da una retta comune.
+fn passages(topology: &Topology, edges: &Edges) -> (Vec<Option<[End; 2]>>, Vec<f64>) {
     let mut ends: Vec<Vec<(End, f32)>> = vec![Vec::new(); topology.nodes.len()];
     for (i, chain) in topology.chains.iter().enumerate() {
         let Some([from, to]) = chain.ends else {
@@ -89,15 +139,51 @@ fn passages(topology: &Topology, edges: &Edges) -> Vec<Option<[End; 2]>> {
             ends[node as usize].push(((i as u32, start), contrast));
         }
     }
-    ends.into_iter()
-        .map(|mut ends| {
-            ends.sort_by(|a, b| a.1.total_cmp(&b.1));
-            match ends[..] {
-                [weak, a, b] if weak.1 < WEAK * a.1 && b.1.is_finite() => Some([a.0, b.0]),
-                _ => None,
+    let mut traced: Vec<Option<Trace>> = topology.chains.iter().map(|_| None).collect();
+    let pass = |mut ends: Vec<(End, f32)>| {
+        ends.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let [weak, a, b] = ends[..] else {
+            return (None, 0.0);
+        };
+        if !b.1.is_finite() {
+            return (None, 0.0);
+        }
+        if weak.1 < FAINT * a.1 {
+            return (Some([a.0, b.0]), 0.0);
+        }
+        // Una forma davanti alle altre due ne interrompe il confine, e il suo
+        // contorno prosegue dritto.
+        let samples = [weak, a, b].map(|((i, start), _)| {
+            let trace =
+                traced[i as usize].get_or_insert_with(|| edges.trace(&topology.chains[i as usize]));
+            let near = LINE.end() + CONFUSED;
+            let n = trace.points.len();
+            let at = |i: usize| if start { i } else { n - 1 - i };
+            let near = (0..n.min(near)).map(at);
+            // Un tratto a gradini non dice dove va, a meno che non segua i pixel.
+            if trace.smooth
+                || near
+                    .clone()
+                    .all(|i| trace.upright[i] == trace.upright[at(0)])
+            {
+                near.map(|i| trace.points[i]).collect()
+            } else {
+                Vec::new()
             }
-        })
-        .collect()
+        });
+        let pair = [(0, 1), (0, 2), (1, 2)]
+            .map(|(p, q)| (departure(&samples[p], &samples[q]), [ends[p].0, ends[q].0]))
+            .into_iter()
+            .min_by(|p, q| p.0.total_cmp(&q.0))
+            .filter(|(gap, _)| *gap <= ALIGNED);
+        // Il contrasto da solo può ingannare: una lettera bianca su un cielo chiaro
+        // vi si distingue meno della propria ombra.
+        match pair {
+            Some((gap, pair)) => (Some(pair), gap),
+            None => ((weak.1 < WEAK * a.1).then_some([a.0, b.0]), ALIGNED),
+        }
+    };
+    ends.into_iter().map(pass).unzip()
 }
 
 fn link(topology: &Topology, through: &[Option<[End; 2]>]) -> Vec<Strand> {
@@ -238,7 +324,14 @@ impl Strand {
     }
 
     /// Divide la curva del filo tra le sue catene, e fissa i nodi attraversati.
-    pub fn split(&self, curve: &Curve, nodes: &mut [Point], curves: &mut [Option<Curve>]) {
+    /// Il confine che finisce sul filo lo incontra dove `meets` è più piccolo.
+    pub fn split(
+        &self,
+        curve: &Curve,
+        meets: &[Meeting],
+        nodes: &mut [Point],
+        curves: &mut [Option<Curve>],
+    ) {
         let path = Path::new(curve);
         let closed = self.chain.ends.is_none();
         let turn = path.segments.len() as f64;
@@ -261,7 +354,13 @@ impl Strand {
                 let steps = steps as f64;
                 (near(steps * SHORTEST - SLACK), near(steps + SLACK))
             });
-            let cut = path.nearest(&self.chain.points, at, closed, from, to);
+            let cut = path.nearest(
+                (&self.chain.points, at),
+                closed,
+                &meets[node as usize],
+                from,
+                to,
+            );
             cuts.push(cut);
             nodes[node as usize] = path.at(cut).0;
         }
@@ -290,26 +389,42 @@ impl Strand {
     }
 }
 
-/// Ordina i fili: uno che finisce su un altro viene dopo. Mancano quelli che
-/// dipendono l'uno dall'altro.
-fn sort(strands: &[Strand], nodes: usize) -> Vec<usize> {
+/// Ordina i fili: uno che finisce su un altro viene dopo. Se alcuni dipendono
+/// l'uno dall'altro li restituisce a parte, con quelli che li collegano.
+fn sort(strands: &[Strand], nodes: usize) -> (Vec<usize>, Vec<usize>) {
     let mut owner = vec![None; nodes];
     for (i, strand) in strands.iter().enumerate() {
         for &(_, node) in &strand.passed {
             owner[node as usize] = Some(i);
         }
     }
-    let mut waiting = vec![0; strands.len()];
+    let mut before = vec![Vec::new(); strands.len()];
     let mut after = vec![Vec::new(); strands.len()];
     for (i, strand) in strands.iter().enumerate() {
         for &end in strand.chain.ends.iter().flatten() {
             if let Some(owner) = owner[end as usize] {
-                waiting[i] += 1;
+                before[i].push(owner);
                 after[owner].push(i);
             }
         }
     }
-    let mut order: Vec<usize> = (0..strands.len()).filter(|&i| waiting[i] == 0).collect();
+    let order = peel(&before, &after);
+    let mut tangled = vec![true; strands.len()];
+    if order.len() < strands.len() {
+        // Chi aspetta un intreccio senza farne parte si toglie dal fondo.
+        let ends = peel(&after, &before);
+        order.iter().chain(&ends).for_each(|&i| tangled[i] = false);
+    } else {
+        tangled.fill(false);
+    }
+    let tangled = (0..strands.len()).filter(|&i| tangled[i]).collect();
+    (order, tangled)
+}
+
+/// Elementi che si possono mettere in fila dopo tutti i loro `before`.
+fn peel(before: &[Vec<usize>], after: &[Vec<usize>]) -> Vec<usize> {
+    let mut waiting: Vec<usize> = before.iter().map(Vec::len).collect();
+    let mut order: Vec<usize> = (0..before.len()).filter(|&i| waiting[i] == 0).collect();
     let mut read = 0;
     while let Some(&i) = order.get(read) {
         read += 1;
@@ -419,10 +534,17 @@ impl Path {
         (p, tangent)
     }
 
-    /// Parametro tra `from` e `to` del punto più vicino a un vertice del
-    /// contorno, dove la curva va nello stesso verso: in un tratto sottile
-    /// l'altro lato può essere più vicino.
-    fn nearest(&self, points: &[Vertex], at: usize, closed: bool, from: f64, to: f64) -> f64 {
+    /// Parametro tra `from` e `to` del punto dove arriva il confine che finisce
+    /// in un vertice del contorno, e dove la curva va nello stesso verso: in un
+    /// tratto sottile l'altro lato può essere più vicino.
+    fn nearest(
+        &self,
+        (points, at): (&[Vertex], usize),
+        closed: bool,
+        meeting: &Meeting,
+        from: f64,
+        to: f64,
+    ) -> f64 {
         let n = points.len() - 1;
         let vertex = |i: usize| {
             let (x, y) = points[i];
@@ -438,7 +560,8 @@ impl Path {
             let (p, tangent) = self.at(u);
             let gap = p - target;
             let wrong = if tangent.dot(heading) < 0.0 { 1e6 } else { 0.0 };
-            gap.dot(gap) + wrong
+            let far = (gap.length() - ASTRAY).max(0.0);
+            meeting.distance(gap) + far * far + wrong
         };
         let count = ((to - from).ceil() as usize).max(1) * PROBES;
         let step = (to - from) / count as f64;
@@ -532,8 +655,7 @@ mod tests {
             .iter()
             .map(|s| s.passed.len())
             .sum();
-        let side = SIDE as u32;
-        let curves = fit::fit_all(&topology, &topology, &edges, side, side, 0.6);
+        let curves = fit::fit_all(&topology, &topology, &edges, SIDE as u32, SIDE as u32, 0.6);
         (topology, curves, passed)
     }
 
