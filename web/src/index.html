@@ -44,8 +44,9 @@
             <button type="button" id="zoom-in" aria-label="Ingrandisci">+</button>
             <button type="button" id="zoom-fit">Adatta</button>
             <button type="button" id="zoom-actual">100%</button>
+            <button type="button" id="original" aria-pressed="false">Originale</button>
           </div>
-          <div class="panes">
+          <div class="panes" id="panes">
             <figure>
               <figcaption>Originale <span id="source-info"></span></figcaption>
               <div class="pane" id="source" tabindex="0" role="img" aria-label="Immagine originale. Frecce per spostarla, più e meno per lo zoom, Invio per selezionare la forma al centro"></div>
@@ -69,6 +70,9 @@
             <div id="selection" class="selection" hidden>
               <p id="selected" aria-live="polite"></p>
               <label id="color-field" class="color-field">Cambia colore <input type="color" id="pick-color" /></label>
+              <button type="button" id="next">Altra forma vicina</button>
+              <button type="button" id="add" aria-pressed="false">Aggiungi</button>
+              <button type="button" id="together">Unisci tra loro</button>
               <button type="button" id="merge">Unisci a…</button>
               <button type="button" id="clear">Rendi trasparente</button>
               <button type="button" id="whole">Seleziona tutto il colore</button>

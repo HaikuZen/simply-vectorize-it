@@ -71,6 +71,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M9** Lettere più pulite nelle illustrazioni: giunture con l'ombra, aloni JPEG, sfondo dietro il testo
 - [x] **M10** Prove su Firefox, WebKit e telefono simulato
 - [x] **M11** Scritte piccole più leggibili nei JPEG: un solo inchiostro per riga, bordi dalla luminosità
+- [x] **M12** Selezione facile col dito e di più forme insieme
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 

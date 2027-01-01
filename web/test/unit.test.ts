@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { areas, History, NONE, parse, Sheet } from "../src/edits.ts";
+import { areas, extents, History, nearby, NONE, parse, Sheet, toggle } from "../src/edits.ts";
 import { stats, svgName } from "../src/stats.ts";
 import { fit, MAX_SCALE, pan, zoom } from "../src/view.ts";
 
@@ -68,8 +68,27 @@ test("i colori in uso sono in ordine di estensione", () => {
 test("la selezione segue le regioni unite o il colore", () => {
   const sheet = new Sheet(parts, NONE);
   const groups = Uint32Array.of(0, 1, 1, 2, 3);
-  assert.deepEqual([...sheet.members({ kind: "region", region: 2 }, groups)], [0, 1, 1, 0, 0]);
+  assert.deepEqual([...sheet.members({ kind: "shapes", regions: [2] }, groups)], [0, 1, 1, 0, 0]);
   assert.deepEqual([...sheet.members({ kind: "color", index: 0 }, groups)], [0, 1, 0, 1, 0]);
+});
+
+test("si trovano le forme sotto un polpastrello, dalla più presente", () => {
+  const groups = Uint32Array.of(0, 1, 1, 2, 3);
+  const size = { width: 7, height: 1 };
+  const at = (x: number, radius: number) => nearby(parts.labels, groups, size, x, 0.5, radius);
+  // Le regioni 1 e 2 sono disegnate insieme: ne basta una.
+  assert.deepEqual(at(4.5, 0.6), [2]);
+  assert.deepEqual(at(4.5, 2.1), [1, 3, 4]);
+  assert.deepEqual(at(0, 100), [1, 3, 4]);
+  assert.deepEqual([...extents(areas(parts), groups)], [[0, 0], [1, 5], [2, 1], [3, 1]]);
+});
+
+test("una forma si aggiunge alla scelta e si toglie", () => {
+  const groups = Uint32Array.of(0, 1, 1, 2, 3);
+  assert.deepEqual(toggle([1], 3, groups), [1, 3]);
+  assert.deepEqual(toggle([1, 3], 2, groups), [3]);
+  const both = new Sheet(parts, NONE).members({ kind: "shapes", regions: [2, 4] }, groups);
+  assert.deepEqual([...both], [0, 1, 1, 0, 1]);
 });
 
 test("ricolorare una regione e tornare indietro non lascia modifiche", () => {

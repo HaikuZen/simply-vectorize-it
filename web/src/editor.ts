@@ -2,14 +2,17 @@
 import {
   areas,
   type Color,
+  extents,
   hex,
   History,
+  nearby,
   NONE,
   opaque,
   parse,
   type Selection,
   Sheet,
   type Swatch,
+  toggle,
 } from "./edits.ts";
 import type { Converted, Edits, Parts } from "./protocol.ts";
 import type { Size } from "./view.ts";
@@ -17,6 +20,20 @@ import type { Size } from "./view.ts";
 /** Ciò che non è selezionato, e il contorno della selezione, in ABGR. */
 const VEIL = 0xd0808080;
 const OUTLINE = 0xff1e4fe8;
+
+/** Raggio di un polpastrello, in pixel dello schermo. */
+const FINGER = 20;
+/** Area sullo schermo sotto la quale una forma non si può mirare con un dito. */
+const AIMABLE = 24 ** 2;
+
+/** Punto toccato, in pixel dell'immagine. */
+export interface Touch {
+  x: number;
+  y: number;
+  /** Pixel dello schermo per pixel dell'immagine. */
+  scale: number;
+  finger: boolean;
+}
 
 interface Hooks {
   /** Le modifiche sono cambiate: serve un nuovo disegno. */
@@ -49,6 +66,10 @@ export class Editor {
   #selection: Selection | undefined;
   /** Si attende la destinazione dell'unione. */
   #merging = false;
+  /** Ogni tocco aggiunge o toglie una forma. */
+  #adding = false;
+  /** Forme attorno all'ultimo tocco, quella scelta, e la scelta di prima. */
+  #near: { regions: number[]; at: number; before: number[] } | undefined;
 
   constructor(hooks: Hooks) {
     this.#hooks = hooks;
@@ -57,8 +78,15 @@ export class Editor {
     button("discard").addEventListener("click", () => this.#apply(NONE));
     button("merge").addEventListener("click", () => {
       this.#merging = !this.#merging;
+      this.#adding = false;
       this.#render();
     });
+    button("add").addEventListener("click", () => {
+      this.#adding = !this.#adding;
+      this.#render();
+    });
+    button("next").addEventListener("click", () => this.#next());
+    button("together").addEventListener("click", () => this.#mergeTogether());
     button("clear").addEventListener("click", () => this.#recolor(0));
     button("deselect").addEventListener("click", () => this.#select(undefined));
     button("whole").addEventListener("click", () => {
@@ -77,8 +105,9 @@ export class Editor {
         if (key !== "z" && key !== "y") return;
         event.preventDefault();
         this.#travel(key === "y" || event.shiftKey ? "redo" : "undo");
-      } else if (key === "escape" && this.#merging) {
+      } else if (key === "escape" && (this.#merging || this.#adding)) {
         this.#merging = false;
+        this.#adding = false;
         this.#render();
       } else if (key === "escape") {
         this.#select(undefined);
@@ -119,18 +148,75 @@ export class Editor {
     this.#veil();
   }
 
-  /** Tocco su un pixel dell'immagine. */
-  pick(x: number, y: number): void {
+  /** Tocco sull'immagine. */
+  pick({ x, y, scale, finger }: Touch): void {
     const { width, height } = this.#size;
     const inside = x >= 0 && y >= 0 && x < width && y < height;
     if (!this.#ready) return;
     if (!inside) {
-      if (!this.#merging) this.#select(undefined);
+      if (!this.#merging && !this.#adding) this.#select(undefined);
       return;
     }
-    const region = this.#parts!.labels[Math.floor(y) * width + Math.floor(x)]!;
-    if (this.#merging) this.#mergeInto(this.#sheet!.indexOf(region), region);
-    else this.#select({ kind: "region", region });
+    const { labels } = this.#parts!;
+    const { groups } = this.#drawn!;
+    const exact = labels[Math.floor(y) * width + Math.floor(x)]!;
+    const around = nearby(labels, groups, this.#size, x, y, FINGER / scale);
+    const region = finger ? this.#aim(exact, around, scale) : exact;
+    if (this.#merging) {
+      this.#mergeInto(this.#sheet!.indexOf(region), region);
+      return;
+    }
+    const before = this.#adding ? this.#shapes : [];
+    this.#choose(before, region);
+    // Subito dopo viene quella che stava proprio sotto il dito.
+    const near = [region, exact, ...around];
+    const first = (r: number, i: number) => near.findIndex((s) => groups[s] === groups[r]) === i;
+    this.#near = { regions: near.filter(first), at: 0, before };
+    this.#render();
+  }
+
+  /**
+   * Forma che un dito voleva toccare: quella sotto il centro se è abbastanza
+   * grande, altrimenti la più presente tra quelle che lo sono.
+   */
+  #aim(exact: number, around: number[], scale: number): number {
+    const { groups } = this.#drawn!;
+    const sizes = extents(this.#areas, groups);
+    const aimable = (region: number) => sizes.get(groups[region]!)! * scale ** 2 >= AIMABLE;
+    // Ciò che si unisce non può essere la propria destinazione.
+    const members = this.#merging ? this.#members() : undefined;
+    const free = around.filter((region) => !members?.[region]);
+    if (aimable(exact) && !members?.[exact]) return exact;
+    return free.find(aimable) ?? free[0] ?? exact;
+  }
+
+  /** Sostituisce la forma appena toccata con un'altra lì attorno. */
+  #next(): void {
+    const near = this.#near;
+    if (!near || !this.#ready) return;
+    near.at = (near.at + 1) % near.regions.length;
+    this.#choose(near.before, near.regions[near.at]!);
+    this.#near = near;
+    this.#render();
+  }
+
+  #choose(before: number[], region: number): void {
+    const regions = toggle(before, region, this.#drawn!.groups);
+    const adding = this.#adding;
+    this.#select(regions.length > 0 ? { kind: "shapes", regions } : undefined);
+    // Togliendo l'ultima forma si continua comunque ad aggiungere.
+    this.#adding = adding;
+  }
+
+  /** Regioni scelte, una per forma: un'unione ne può riunire più d'una. */
+  get #shapes(): number[] {
+    if (this.#selection?.kind !== "shapes") return [];
+    const seen = new Set<number>();
+    const { regions } = this.#selection;
+    const groups = this.#drawn?.groups;
+    return groups
+      ? regions.filter((r) => !seen.has(groups[r]!) && seen.add(groups[r]!))
+      : regions;
   }
 
   /** Il disegno mostrato corrisponde alle modifiche attuali. */
@@ -142,16 +228,20 @@ export class Editor {
     return this.#parts && new Sheet(this.#parts, this.edits);
   }
 
-  /** Indice nella palette del colore selezionato. */
+  /** Indice nella palette del colore selezionato, se è uno solo. */
   #index(): number | undefined {
     const selection = this.#selection;
     if (!selection) return undefined;
-    return selection.kind === "color" ? selection.index : this.#sheet?.indexOf(selection.region);
+    if (selection.kind === "color") return selection.index;
+    const [first, ...others] = this.#shapes;
+    return others.length > 0 ? undefined : this.#sheet?.indexOf(first!);
   }
 
   #select(selection: Selection | undefined): void {
     this.#selection = selection;
     this.#merging &&= selection !== undefined;
+    this.#adding = false;
+    this.#near = undefined;
     this.#render();
     this.#veil();
   }
@@ -159,25 +249,40 @@ export class Editor {
   /** `region` manca se la destinazione è un colore del pannello. */
   #mergeInto(target: number, region?: number): void {
     const sheet = this.#sheet;
-    const from = this.#index();
-    if (!sheet || from === undefined || !this.#ready) return;
+    const selection = this.#selection;
+    if (!sheet || !selection || !this.#ready) return;
+    const from =
+      selection.kind === "color" ? [selection.index] : this.#shapes.map((r) => sheet.indexOf(r));
     // La destinazione è ciò che è già selezionato: si aspetta un'altra scelta.
-    if (sheet.color(from) === sheet.color(target)) {
+    if (from.every((index) => sheet.color(index) === sheet.color(target))) {
       hint.textContent = "Ha già quel colore: scegline un altro.";
       return;
     }
     this.#merging = false;
-    if (this.#selection!.kind === "color") {
+    if (selection.kind === "color") {
       this.#recolor(sheet.color(target));
     } else {
       const { groups } = this.#drawn!;
-      const members = sheet.members(this.#selection!, groups);
+      const members = sheet.members(selection, groups);
       this.#apply(
         region === undefined
           ? sheet.paint(members, target)
           : sheet.join(members, region, groups, this.#size.width),
       );
     }
+  }
+
+  /** Unisce le forme scelte, con il colore della più estesa. */
+  #mergeTogether(): void {
+    const sheet = this.#sheet;
+    const members = this.#members();
+    if (!sheet || !members || !this.#ready) return;
+    const { groups } = this.#drawn!;
+    const sizes = extents(this.#areas, groups);
+    const size = (region: number) => sizes.get(groups[region]!)!;
+    const largest = this.#shapes.reduce((a, b) => (size(b) > size(a) ? b : a));
+    this.#adding = false;
+    this.#apply(sheet.paint(members, sheet.indexOf(largest)));
   }
 
   #recolor(to: Color): void {
@@ -189,6 +294,7 @@ export class Editor {
 
   #apply(edits: Edits): void {
     this.#history.push(edits);
+    this.#near = undefined;
     this.#render();
     this.#hooks.changed();
   }
@@ -198,6 +304,7 @@ export class Editor {
     this.#history[way]();
     if (this.edits === before) return;
     this.#merging = false;
+    this.#near = undefined;
     this.#render();
     this.#hooks.changed();
   }
@@ -218,23 +325,42 @@ export class Editor {
     button("undo").disabled = !this.#history.canUndo;
     button("redo").disabled = !this.#history.canRedo;
     button("discard").hidden = !this.edited;
-    actions.hidden = selection === undefined;
-    if (selection && color !== undefined) {
-      const whole = selection.kind === "color";
-      element("selected").textContent =
-        (whole ? "Colore " : "Forma ") + describe(color) + (whole ? "" : `, ${this.#extent()} px`);
-      if (color !== 0) picker.value = hex(color);
+    actions.hidden = selection === undefined && !this.#adding;
+    if (!actions.hidden) {
+      const whole = selection?.kind === "color";
+      const count = this.#shapes.length;
+      const many = count !== 1 && !whole;
+      element("selected").textContent = many
+        ? count === 0
+          ? "Nessuna forma"
+          : `${count} forme, ${this.#extent()} px`
+        : (whole ? "Colore " : "Forma ") +
+          describe(color ?? 0) +
+          (whole ? "" : `, ${this.#extent()} px`);
+      if (color) picker.value = hex(color);
       element("color-field").hidden = !whole;
       button("clear").hidden = !whole || color === 0;
-      button("whole").hidden = whole;
-      for (const control of [picker, button("clear"), button("merge")]) control.disabled = !ready;
+      button("whole").hidden = whole || many;
+      button("add").hidden = whole;
+      button("add").textContent = this.#adding ? "Fine aggiunta" : "Aggiungi";
+      button("add").setAttribute("aria-pressed", String(this.#adding));
+      button("together").hidden = count < 2;
+      const near = this.#near;
+      button("next").hidden = !near || near.regions.length < 2 || this.#merging;
+      if (near) button("next").textContent = `Altra forma vicina (${near.at + 1}/${near.regions.length})`;
+      for (const control of [picker, ...["clear", "merge", "together", "next"].map(button)]) {
+        control.disabled = !ready;
+      }
+      button("merge").hidden = many && count === 0;
       button("merge").textContent = this.#merging ? "Annulla unione" : "Unisci a…";
       button("merge").setAttribute("aria-pressed", String(this.#merging));
     }
     document.body.classList.toggle("merging", this.#merging);
     hint.textContent = this.#merging
       ? "Scegli la forma o il colore di destinazione. Forme che non si toccano prendono solo lo stesso colore."
-      : "Tocca una forma nell’immagine o un colore qui sotto.";
+      : this.#adding
+        ? "Tocca altre forme per aggiungerle, o quelle scelte per toglierle."
+        : "Tocca una forma nell’immagine o un colore del pannello.";
   }
 
   #swatch(i: number, { color, index, area }: Swatch, selected: boolean, total: number): void {

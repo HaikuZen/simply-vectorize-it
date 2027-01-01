@@ -9,8 +9,8 @@ export type Color = number;
 
 /** Ciò su cui agisce una modifica. */
 export type Selection =
-  /** La regione disegnata che contiene questa regione di partenza. */
-  | { kind: "region"; region: number }
+  /** Le forme disegnate che contengono queste regioni di partenza, una a testa. */
+  | { kind: "shapes"; regions: number[] }
   /** Tutte le regioni che hanno il colore di questo indice della palette. */
   | { kind: "color"; index: number };
 
@@ -63,11 +63,12 @@ export class Sheet {
     const out = new Uint8Array(this.parts.colors.length);
     const { kind } = selection;
     const color = kind === "color" ? this.color(selection.index) : 0;
+    const chosen = new Set(kind === "shapes" ? selection.regions.map((r) => groups[r]) : []);
     for (let region = 1; region < out.length; region++) {
       const inside =
         kind === "color"
           ? this.color(this.indexOf(region)) === color
-          : groups[region] === groups[selection.region];
+          : chosen.has(groups[region]);
       out[region] = Number(inside);
     }
     return out;
@@ -78,7 +79,7 @@ export class Sheet {
    * destinazione è una sfumatura fatta di più colori, diventa tutta di uno.
    */
   join(members: Uint8Array, target: number, groups: Uint32Array, width: number): Edits {
-    const into = this.members({ kind: "region", region: target }, groups);
+    const into = this.members({ kind: "shapes", regions: [target] }, groups);
     const both = touching(this.parts.labels, width, members, into)
       ? members.map((inside, region) => inside | into[region]!)
       : members;
@@ -119,6 +120,47 @@ function touching(
     return p !== q && ((a[p]! && b[q]!) || (a[q]! && b[p]!));
   };
   return labels.some((_, i) => (i % width > 0 && meet(i, i - 1)) || (i >= width && meet(i, i - width)));
+}
+
+/**
+ * Forme che coprono almeno un pixel del cerchio, una regione di partenza a
+ * testa, dalla più presente. Misure in pixel dell'immagine.
+ */
+export function nearby(
+  labels: Uint32Array,
+  groups: Uint32Array,
+  { width, height }: { width: number; height: number },
+  x: number,
+  y: number,
+  radius: number,
+): number[] {
+  const found = new Map<number, { region: number; pixels: number }>();
+  const last = { x: Math.min(x + radius, width - 1), y: Math.min(y + radius, height - 1) };
+  for (let row = Math.max(Math.floor(y - radius), 0); row <= last.y; row++) {
+    for (let column = Math.max(Math.floor(x - radius), 0); column <= last.x; column++) {
+      if (Math.hypot(column + 0.5 - x, row + 0.5 - y) > radius) continue;
+      const region = labels[row * width + column]!;
+      const shape = found.get(groups[region]!);
+      if (shape) shape.pixels++;
+      else found.set(groups[region]!, { region, pixels: 1 });
+    }
+  }
+  return [...found.values()]
+    .sort((a, b) => b.pixels - a.pixels || a.region - b.region)
+    .map(({ region }) => region);
+}
+
+/** Aggiunge una forma alla scelta, o la toglie se c'è già. */
+export function toggle(regions: number[], region: number, groups: Uint32Array): number[] {
+  const others = regions.filter((other) => groups[other] !== groups[region]);
+  return others.length < regions.length ? others : [...regions, region];
+}
+
+/** Pixel di ogni forma disegnata, all'indice del suo gruppo. */
+export function extents(areas: Uint32Array, groups: Uint32Array): Map<number, number> {
+  const out = new Map<number, number>();
+  groups.forEach((group, region) => out.set(group, (out.get(group) ?? 0) + areas[region]!));
+  return out;
 }
 
 /** Pixel di ogni regione di partenza. */

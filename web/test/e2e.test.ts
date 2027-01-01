@@ -561,6 +561,72 @@ test("accetta immagini incollate", async () => {
   clean();
 });
 
+test("si scelgono più forme, e si uniscono in un passaggio solo", async () => {
+  await open("bandiera.bmp", flag);
+  await converted();
+  const initial = await download();
+  await tap("#source", 10, 20);
+  await page.click("#add");
+  await tap("#source", 50, 20);
+  assert.match(await text("#selected"), /2 forme, 1\.?600 px/);
+  // Un secondo tocco la toglie.
+  await tap("#source", 50, 20);
+  assert.match(await text("#selected"), /Forma #008c45, 800 px/);
+  await tap("#source", 50, 20);
+  await tap("#source", 30, 20);
+  assert.match(await text("#selected"), /3 forme, 2\.?400 px/);
+  await page.click("#together");
+  await status(/1 forme.*1 colori/);
+  assert.match(await text("#selected"), /Forma #008c45, 2\.?400 px/);
+  await page.click("#undo");
+  await status(/3 forme.*3 colori/);
+  assert.deepEqual(await download(), initial);
+
+  // Più forme insieme verso una destinazione.
+  await page.keyboard.press("Escape");
+  await tap("#source", 10, 20);
+  await page.click("#add");
+  await tap("#source", 50, 20);
+  await page.click("#merge");
+  await tap("#source", 30, 20);
+  await status(/1 forme.*1 colori/);
+  assert.match((await download()).svg, /#ffffff/);
+  clean();
+});
+
+test("un dito sceglie le forme minuscole solo ingrandendo o passandole in rassegna", async () => {
+  await open(
+    "punto.bmp",
+    bmp(300, 300, (x, y) => (Math.max(Math.abs(x - 150), Math.abs(y - 150)) < 3 ? 0xcd212a : 0xffffff)),
+  );
+  await converted();
+  const dot = /Forma #cd212a, 25 px/;
+  const fingers = await touch();
+  const touchDot = async () => {
+    const box = (await page.locator("#result > *").first().boundingBox())!;
+    const at: [number, number] = [box.x + box.width * 0.5017, box.y + box.height * 0.5017];
+    await fingers("Start", at);
+    await fingers("End");
+  };
+  // Il mouse prende ciò che indica.
+  await tap("#result", 150.5, 150.5);
+  assert.match(await text("#selected"), dot);
+  await page.click("#deselect");
+
+  await touchDot();
+  assert.match(await text("#selected"), /Forma #ffffff/);
+  assert.equal(await text("#next"), "Altra forma vicina (1/2)");
+  await page.click("#next");
+  assert.match(await text("#selected"), dot);
+  await page.click("#next");
+  assert.match(await text("#selected"), /Forma #ffffff/);
+
+  for (let i = 0; i < 5; i++) await page.click("#zoom-in");
+  await touchDot();
+  assert.match(await text("#selected"), dot);
+  clean();
+});
+
 test("da telefono si apre, si tocca, si unisce e si scarica", async () => {
   await page.context().close();
   const context = await browser.newContext({
@@ -581,12 +647,24 @@ test("da telefono si apre, si tocca, si unisce e si scarica", async () => {
   await converted();
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.equal(wide, 0, "la pagina è più larga dello schermo");
+  const shown = (await page.locator("#result").boundingBox())!;
+  assert.ok(shown.x >= 0 && shown.x + shown.width <= 375, "il riquadro esce dallo schermo");
 
-  await tap("#source", 10, 20, true);
+  // Un riquadro alla volta; una scelta riporta al risultato, dove si vede.
+  assert.ok(await page.isHidden("#source"));
+  await touched("#original");
+  await page.locator("#source").scrollIntoViewIfNeeded();
+  assert.ok((await page.isVisible("#source")) && (await page.isHidden("#result")));
+  await tap("#source", 50, 20, true);
+  assert.ok((await page.isVisible("#result")) && (await page.isHidden("#source")));
+  await touched("#deselect");
+  await page.locator("#result").scrollIntoViewIfNeeded();
+
+  await tap("#result", 10, 20, true);
   assert.match(await text("#selected"), /Forma #008c45, 800 px/);
   await touched("#merge");
-  await page.locator("#source").scrollIntoViewIfNeeded();
-  await tap("#source", 50, 20, true);
+  await page.locator("#result").scrollIntoViewIfNeeded();
+  await tap("#result", 50, 20, true);
   await status(/3 forme.*2 colori/);
   await touched("#undo");
   await status(/3 forme.*3 colori/);
@@ -612,9 +690,9 @@ test("da telefono si apre, si tocca, si unisce e si scarica", async () => {
       // Il browser applica il nuovo comportamento del tocco quando ridisegna.
       for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
     });
-    const before = (await page.locator("#source > *").first().boundingBox())!;
+    const before = (await page.locator("#result > *").first().boundingBox())!;
     await swipe();
-    const after = (await page.locator("#source > *").first().boundingBox())!;
+    const after = (await page.locator("#result > *").first().boundingBox())!;
     assert.ok(after.y < before.y - 30);
     assert.equal(await page.evaluate(() => scrollY), 0);
   }
