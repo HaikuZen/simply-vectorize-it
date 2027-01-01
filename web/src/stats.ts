@@ -9,17 +9,24 @@ export interface Stats {
   gradients: number;
 }
 
+/** Numeri che servono a ogni segmento. */
+const NUMBERS: Record<string, number> = { L: 2, H: 1, V: 1, C: 6, A: 7 };
+
 export function stats(svg: string): Stats {
   let shapes = 0;
   let nodes = 0;
   for (const [, name, attributes = ""] of svg.matchAll(/<(path|rect|circle|ellipse)\b([^>]*)>/g)) {
     // I tratti sotto le giunture non sono forme visibili.
-    if (!attributes.includes(' fill="none"')) shapes++;
+    if (!attributes.includes(" vector-effect=")) shapes++;
     if (name === "path") {
       const data = / d="([^"]*)"/.exec(attributes)?.[1] ?? "";
-      nodes += data.match(/[LCA]/g)?.length ?? 0;
+      for (const [, letter = "", numbers = ""] of data.matchAll(/([a-z])([^a-z]*)/gi)) {
+        // Una lettera vale per tutti i segmenti che la seguono.
+        const size = NUMBERS[letter.toUpperCase()];
+        if (size) nodes += (numbers.match(/\d*\.?\d+/g)?.length ?? 0) / size;
+      }
       // Un tratto aperto ha anche il nodo iniziale.
-      if (!data.endsWith("Z")) nodes += data.match(/M/g)?.length ?? 0;
+      if (!data.endsWith("Z")) nodes += data.match(/M/gi)?.length ?? 0;
     } else {
       nodes += name === "rect" && attributes.includes(" rx=") ? 8 : 4;
     }

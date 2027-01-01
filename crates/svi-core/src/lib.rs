@@ -19,6 +19,7 @@ mod letters;
 mod merge;
 mod mixture;
 mod palette;
+mod path;
 mod primitive;
 mod refine;
 mod regions;
@@ -337,7 +338,7 @@ mod tests {
                     _ => WHITE,
                 }
             });
-            let svg = vectorize(&picture, &Options::default()).unwrap();
+            let svg = path::absolute(&vectorize(&picture, &Options::default()).unwrap());
             assert!(!svg.contains('C'), "{w}×{h}: {svg}");
             let (x, bottom) = (6 + w, 6 + h);
             let left =
@@ -354,7 +355,7 @@ mod tests {
                 (60..90, 30..90) => [0, 0, 255, 255],
                 _ => around,
             });
-            vectorize(&picture, &Options::default()).unwrap()
+            path::absolute(&vectorize(&picture, &Options::default()).unwrap())
         };
         // Su sfondo opaco il tratto è più largo.
         let (solid, clear) = (halves(WHITE), halves([0; 4]));
@@ -395,7 +396,7 @@ mod tests {
             let x2 = x1 + random(6.0, 28.0);
             let (y0, y1) = (random(5.0, 3.0), random(20.0, 30.0));
             let picture = soft_pair([x0, x1, x2], [y0, y1]);
-            let svg = vectorize(&picture, &Options::default()).unwrap();
+            let svg = path::absolute(&vectorize(&picture, &Options::default()).unwrap());
             for (color, left, right) in [("#ff0000", x0, x1), ("#0000ff", x1, x2)] {
                 let start = format!("<path fill=\"{color}\" d=\"");
                 let line = svg.lines().find_map(|l| l.strip_prefix(&start));
@@ -801,7 +802,7 @@ mod tests {
             let distance = (x - 30.0).hypot(y - 30.0);
             (12.0..24.0).contains(&distance)
         });
-        let svg = vectorize(&ring, &Options::default()).unwrap();
+        let svg = path::absolute(&vectorize(&ring, &Options::default()).unwrap());
         assert_eq!(shapes(&svg), 1, "{svg}");
         assert_eq!(svg.matches('A').count(), 8, "{svg}");
     }

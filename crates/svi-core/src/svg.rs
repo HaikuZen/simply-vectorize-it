@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use crate::Options;
 use crate::fit::{Curve, Point, Segment};
 use crate::gradient::Gradient;
+use crate::path::Pen;
 use crate::regions::Regions;
 use crate::topology::{OUTSIDE, Step, Topology};
 
@@ -49,6 +50,31 @@ impl Paint {
         }
         out
     }
+}
+
+/// Colori di una sfumatura da scrivere: gli altri si ricavano da quelli accanto,
+/// con uno scarto di al più un livello su 255.
+fn needed(colors: &[[u8; 3]]) -> Vec<usize> {
+    let between = |from: usize, to: usize| {
+        (from + 1..to).all(|i| {
+            let t = (i - from) as f64 / (to - from) as f64;
+            (0..3).all(|k| {
+                let [a, b, c] = [from, to, i].map(|i| f64::from(colors[i][k]));
+                (a + (b - a) * t - c).abs() <= 1.0
+            })
+        })
+    };
+    let mut out = vec![0];
+    let mut from = 0;
+    while from + 1 < colors.len() {
+        let after = from + 1..colors.len();
+        from = after
+            .rev()
+            .find(|&to| between(from, to))
+            .unwrap_or(from + 1);
+        out.push(from);
+    }
+    out
 }
 
 fn hex([r, g, b]: [u8; 3]) -> String {
@@ -103,21 +129,29 @@ pub fn write(
     for group in shapes.chunk_by(same_style) {
         if depth != Some(group[0].depth) {
             depth = Some(group[0].depth);
-            for (paint, traces) in seams.remove(&group[0].depth).unwrap_or_default() {
+            let seams = seams.remove(&group[0].depth).unwrap_or_default();
+            let sealed = !seams.is_empty();
+            if sealed {
+                let _ = writeln!(out, "<g fill=\"none\"{width}>");
+            }
+            for (paint, traces) in seams {
                 // I due bordi sfumano in un pixel dello schermo a ogni
                 // ingrandimento, quindi anche il tratto ha spessore fisso. Per
                 // restare coperto deve seguire esattamente il confine.
                 let _ = write!(
                     out,
-                    "<path fill=\"none\" stroke=\"{}\" vector-effect=\"non-scaling-stroke\"{width} d=\"",
+                    "<path stroke=\"{}\" vector-effect=\"non-scaling-stroke\" d=\"",
                     paint.value()
                 );
+                let mut pen = Pen::new(&mut out, format.digits);
                 for curve in &traces {
-                    let curve = format.round(curve);
-                    format.command(&mut out, 'M', &[curve.start]);
-                    format.segments(&mut out, &curve);
+                    pen.start(format.units(curve.start));
+                    format.segments(&mut pen, curve);
                 }
                 out.push_str("\"/>\n");
+            }
+            if sealed {
+                out.push_str("</g>\n");
             }
         }
         let style = group[0].paint.fill();
@@ -149,16 +183,17 @@ pub fn write(
             }
             let _ = write!(out, "<path {attributes}");
             out.push_str("d=\"");
+            let mut pen = Pen::new(&mut out, format.digits);
             for &index in &shape.loops {
                 for (i, step) in topology.loops[index].steps.iter().enumerate() {
                     let source = if step.reversed { &backward } else { &forward };
                     let curve = &source[step.chain as usize];
                     if i == 0 {
-                        format.command(&mut out, 'M', &[curve.start]);
+                        pen.start(format.units(curve.start));
                     }
-                    format.segments(&mut out, curve);
+                    format.segments(&mut pen, curve);
                 }
-                out.push('Z');
+                pen.close();
             }
             out.push_str("\"/>\n");
         }
@@ -442,12 +477,12 @@ impl Format {
             let [x1, y1, x2, y2] = [a.x, a.y, b.x, b.y].map(|v| self.number(v));
             let last = colors.len() - 1;
             let mut stops = String::new();
-            for (i, color) in colors.iter().enumerate() {
+            for i in needed(colors) {
                 let offset = match i as f64 / last as f64 {
                     0.0 => String::new(),
                     at => format!(" offset=\"{}\"", (at * 1000.0).round() / 1000.0),
                 };
-                let _ = write!(stops, "<stop{offset} stop-color=\"{}\"/>", hex(*color));
+                let _ = write!(stops, "<stop{offset} stop-color=\"{}\"/>", hex(colors[i]));
             }
             let _ = writeln!(
                 out,
@@ -486,20 +521,25 @@ impl Format {
         }
     }
 
-    fn segments(&self, out: &mut String, curve: &Curve) {
+    /// Coordinate in unità dell'ultima cifra.
+    fn units(&self, p: Point) -> [i64; 2] {
+        [p.x, p.y].map(|v| (v * self.scale).round() as i64)
+    }
+
+    fn segments(&self, pen: &mut Pen, curve: &Curve) {
         for segment in &curve.segments {
             match *segment {
-                Segment::Line(p) => self.command(out, 'L', &[p]),
-                Segment::Cubic(a, b, p) => self.command(out, 'C', &[a, b, p]),
+                Segment::Line(p) => pen.line(self.units(p)),
+                Segment::Cubic(a, b, p) => pen.cubic([a, b, p].map(|p| self.units(p))),
                 Segment::Arc {
                     radii,
                     angle,
                     clockwise,
                     end,
                 } => {
-                    out.push('A');
                     let sweep = f64::from(u8::from(clockwise));
-                    self.numbers(out, &[radii.x, radii.y, angle, 0.0, sweep, end.x, end.y]);
+                    let shape = [radii.x, radii.y, angle, 0.0, sweep].map(|v| self.number(v));
+                    pen.arc(&shape, self.units(end));
                 }
             }
         }
@@ -582,24 +622,6 @@ impl Format {
         }
     }
 
-    /// Coordinate assolute: quelle relative accumulerebbero arrotondamenti
-    /// diversi sui due lati di un confine.
-    fn command(&self, out: &mut String, letter: char, points: &[Point]) {
-        out.push(letter);
-        let values: Vec<f64> = points.iter().flat_map(|p| [p.x, p.y]).collect();
-        self.numbers(out, &values);
-    }
-
-    fn numbers(&self, out: &mut String, values: &[f64]) {
-        for (i, value) in values.iter().enumerate() {
-            let text = self.number(*value);
-            if i > 0 && !text.starts_with('-') {
-                out.push(' ');
-            }
-            out.push_str(&text);
-        }
-    }
-
     fn number(&self, value: f64) -> String {
         let mut text = format!("{value:.*}", self.digits);
         if text.contains('.') {
@@ -609,5 +631,18 @@ impl Format {
             text = "0".to_owned();
         }
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_on_the_way_are_not_written() {
+        let gray = |v: u8| [v; 3];
+        assert_eq!(needed(&[10, 20, 31, 40].map(gray)), [0, 3]);
+        assert_eq!(needed(&[10, 20, 40, 60, 60].map(gray)), [0, 1, 3, 4]);
+        assert_eq!(needed(&[10, 90].map(gray)), [0, 1]);
     }
 }

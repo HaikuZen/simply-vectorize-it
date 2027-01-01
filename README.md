@@ -72,6 +72,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M10** Prove su Firefox, WebKit e telefono simulato
 - [x] **M11** Scritte piccole più leggibili nei JPEG: un solo inchiostro per riga, bordi dalla luminosità
 - [x] **M12** Selezione facile col dito e di più forme insieme
+- [x] **M13** SVG più leggeri, con lo stesso disegno
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 

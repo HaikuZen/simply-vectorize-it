@@ -914,6 +914,7 @@ fn solve(mut m: Vec<Vec<f64>>) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::path::absolute;
     use crate::{Edits, Limits, Options, RgbaImage, Segmentation};
 
     /// Rettangoli di un grigio dato, uno sull'altro, con i bordi sfumati.
@@ -981,10 +982,10 @@ mod tests {
             24,
             &[([4.3, 4.6, 14.2, 7.0], 0.0), ([7.9, 7.0, 10.6, 18.4], 0.0)],
         );
-        let svg = crate::vectorize(&image, &Options::default()).unwrap();
+        let svg = absolute(&crate::vectorize(&image, &Options::default()).unwrap());
         let letter = outlines(&svg, "#000000")[0];
         assert!(!letter.contains('C'), "{svg}");
-        assert_eq!(letter.matches(['L', 'H', 'V']).count(), 8, "{svg}");
+        assert_eq!(letter.matches('L').count(), 8, "{svg}");
     }
 
     #[test]
@@ -1000,14 +1001,14 @@ mod tests {
         );
         let options = Options::default();
         let parts = Segmentation::new(&image, &options).unwrap();
-        let plain = parts.draw(&Edits::default(), &options).unwrap().svg;
+        let plain = absolute(&parts.draw(&Edits::default(), &options).unwrap().svg);
         let (letter, eye) = (parts.labels()[12 * 32 + 7], parts.labels()[10 * 32 + 11]);
         assert_ne!(letter, eye);
         let edits = Edits {
             regions: vec![(eye, parts.colors()[letter as usize])],
             ..Edits::default()
         };
-        let filled = parts.draw(&edits, &options).unwrap().svg;
+        let filled = absolute(&parts.draw(&edits, &options).unwrap().svg);
         let outer = |svg: &str| {
             let path = outlines(svg, "#000000")[0];
             path[..path.find('Z').unwrap()].to_owned()
