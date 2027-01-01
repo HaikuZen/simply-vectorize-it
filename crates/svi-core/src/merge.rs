@@ -8,7 +8,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-use crate::color::perceptual;
+use crate::color::{even_darks, perceptual};
 use crate::palette::Indexed;
 use crate::regions::Regions;
 
@@ -41,7 +41,7 @@ pub fn merge(regions: &Regions, indexed: &mut Indexed, colors: &[[u8; 4]], limit
     for (i, &label) in labels.iter().enumerate() {
         let node = &mut nodes[label as usize];
         node.area += 1.0;
-        for (sum, c) in node.sum.iter_mut().zip(perceptual(colors[i])) {
+        for (sum, c) in node.sum.iter_mut().zip(even_darks(perceptual(colors[i]))) {
             *sum += f64::from(c);
         }
         let mut touch = |j: usize| {
