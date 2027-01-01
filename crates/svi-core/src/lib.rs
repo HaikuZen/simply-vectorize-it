@@ -11,6 +11,7 @@ mod color;
 mod denoise;
 mod edge;
 mod fit;
+mod letters;
 mod merge;
 mod mixture;
 mod palette;
