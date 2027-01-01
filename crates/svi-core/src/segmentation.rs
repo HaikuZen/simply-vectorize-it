@@ -14,7 +14,9 @@ use crate::palette::Indexed;
 use crate::regions::{self, Regions};
 use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL};
-use crate::{Error, Options, RgbaImage, denoise, edge, fit, letters, merge, mixture, palette, svg};
+use crate::{
+    Error, Options, RgbaImage, denoise, edge, fit, halo, letters, merge, mixture, palette, svg,
+};
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
 /// Regioni e colori di un'immagine, pronti per uno o più disegni.
@@ -102,7 +104,10 @@ impl Noisy<'_> {
             let same = self.noise.max(MIN_DETAILED_COLOR);
             indexed = palette::build(&own, options.colors, same);
         }
-        let regions = segment(&mut indexed);
+        let mut regions = segment(&mut indexed);
+        if flat.is_some() && halo::absorb(&regions, &mut indexed) {
+            regions = segment(&mut indexed);
+        }
         if regions.areas.len() - 1 > MAX_REGIONS {
             return Err(Error::TooComplex);
         }

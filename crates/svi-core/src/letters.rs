@@ -228,41 +228,67 @@ fn join(parents: &mut [u32], a: u32, b: u32) {
 }
 
 /// Riporta nella divisione dettagliata le lettere di quella piatta. Lungo ogni
-/// riga anche lo sfondo torna piatto: una macchia che tocca una lettera ne
-/// spezzerebbe il contorno.
+/// riga le macchie di sfondo rimaste tra le lettere ne spezzerebbero il contorno:
+/// le assorbono le fasce che proseguono fuori dalla riga, che restano com'erano,
+/// altrimenti la riga si vedrebbe come un riquadro.
 pub fn restore(detailed: &mut [u32], source: &Source) {
     let Found { groups, zones } = find(source);
-    let labels = &source.flat.labels;
-    // Per ogni riga e regione piatta, le regioni dettagliate che la coprono.
-    let mut behind: Vec<(u32, u32, u32)> = (0..labels.len())
-        .filter(|&i| zones[i] > 0 && groups[labels[i] as usize] == 0)
-        .map(|i| (zones[i], labels[i], detailed[i]))
-        .collect();
-    behind.sort_unstable();
+    let (w, labels) = (source.flat.width, &source.flat.labels);
+    let behind = |i: usize| zones[i] > 0 && groups[labels[i] as usize] == 0;
     let mut next = detailed.iter().max().map_or(0, |&l| l + 1);
-    let mut chosen = BTreeMap::new();
-    for part in behind.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
-        let (row, label, _) = part[0];
-        let area = source.flat.areas[label as usize] as usize;
-        let name = if 2 * part.len() > area {
-            // Spazio dentro o tra le lettere, o loro contorno.
-            next += 1;
-            next - 1
-        } else {
-            let runs = part.chunk_by(|a, b| a == b);
-            runs.map(|run| (run.len(), run[0].2))
-                .max()
-                .unwrap_or_default()
-                .1
-        };
-        chosen.insert((row, label), name);
+    // Pixel di ogni regione dettagliata, e quelli nelle righe.
+    let mut areas = vec![(0u32, 0u32); next as usize];
+    for (i, &name) in detailed.iter().enumerate() {
+        let area = &mut areas[name as usize];
+        area.0 += 1;
+        area.1 += u32::from(zones[i] > 0);
     }
-    for (i, name) in detailed.iter_mut().enumerate() {
-        let group = groups[labels[i] as usize];
+    // Da ogni riga e regione piatta, quanti pixel sono nella riga.
+    let mut inside = BTreeMap::new();
+    for i in (0..labels.len()).filter(|&i| behind(i)) {
+        *inside.entry((zones[i], labels[i])).or_insert(0u32) += 1;
+    }
+    let mut names = BTreeMap::new();
+    for (&(row, label), &count) in &inside {
+        // Spazio dentro o tra le lettere, o loro contorno.
+        if 2 * count > source.flat.areas[label as usize] {
+            names.insert((row, label), next);
+            next += 1;
+        }
+    }
+    let mut queue = Vec::new();
+    let mut open = vec![false; labels.len()];
+    for i in (0..labels.len()).filter(|&i| behind(i)) {
+        let (all, within) = areas[detailed[i] as usize];
+        if let Some(&name) = names.get(&(zones[i], labels[i])) {
+            detailed[i] = name;
+        } else if 2 * within > all {
+            open[i] = true;
+        } else {
+            queue.push(i);
+        }
+    }
+    let mut read = 0;
+    while let Some(&i) = queue.get(read) {
+        read += 1;
+        let around = [
+            (i % w > 0).then(|| i - 1),
+            (i % w + 1 < w).then_some(i + 1),
+            i.checked_sub(w),
+            Some(i + w).filter(|&j| j < labels.len()),
+        ];
+        for j in around.into_iter().flatten() {
+            if open[j] && labels[j] == labels[i] {
+                open[j] = false;
+                detailed[j] = detailed[i];
+                queue.push(j);
+            }
+        }
+    }
+    for (name, &label) in detailed.iter_mut().zip(labels) {
+        let group = groups[label as usize];
         if group > 0 {
             *name = next + group;
-        } else if let Some(&behind) = chosen.get(&(zones[i], labels[i])) {
-            *name = behind;
         }
     }
 }
@@ -318,7 +344,8 @@ mod tests {
 
     #[test]
     fn restored_letters_are_whole() {
-        // Sfondo in due toni e lettere spezzate a metà nella divisione fine.
+        // Nella divisione fine lo sfondo ha due toni, le lettere sono spezzate a
+        // metà e tra due di loro c'è una macchia.
         let w = 80;
         let letter = |i: usize| (10..20).contains(&(i / w)) && (2..5).contains(&(i % w % 8));
         let mut indexed = Indexed {
@@ -329,8 +356,12 @@ mod tests {
         let colors: Vec<_> = (0..w * 60)
             .map(|i| indexed.palette[usize::from(letter(i))])
             .collect();
+        let stain = |i: usize| (16..18).contains(&(i / w)) && (6..9).contains(&(i % w));
         let mut detailed: Vec<u32> = (0..w * 60)
-            .map(|i| u32::from(i / w < 14) + 2 * u32::from(letter(i)))
+            .map(|i| match u32::from(i / w < 14) + 2 * u32::from(letter(i)) {
+                0 if stain(i) => 4,
+                name => name,
+            })
             .collect();
         let before = detailed.clone();
         restore(
@@ -346,7 +377,9 @@ mod tests {
         assert_eq!(at(3, 10), at(3, 19));
         assert_eq!(at(3, 10), at(75, 15));
         assert_ne!(at(3, 10), at(6, 10));
-        assert_eq!(at(6, 10), at(6, 19));
+        // Lo sfondo non diventa un riquadro, e la macchia sparisce.
+        assert_eq!((at(6, 10), at(6, 19)), (1, 0));
+        assert_eq!(at(7, 16), 0);
         // Lontano dalla riga non cambia nulla.
         assert_eq!(detailed[30 * w..], before[30 * w..]);
     }
