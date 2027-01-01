@@ -50,7 +50,7 @@ Per categoria:
 | loghi | 32 | 0,54 | 1,53 | 1,37 | 0,26 | 0,9907 | 0,00 | 0,090 (0,2%) | 0,089 (0,2%) | 69 | 8 | 0,0 | 0,0 |
 | primitive | 48 | 0,17 | 0,28 | 0,90 | 0,10 | 0,9975 | 0,00 | 0,072 (0,0%) | 0,075 (0,0%) | 11 | 2 | 0,0 | 0,0 |
 | scritte | 32 | 1,80 | 8,39 | 3,29 | 0,42 | 0,9427 | 0,00 | 0,248 (4,6%) | 0,138 (0,3%) | 461 | 74 | 0,0 | 0,0 |
-| sfumature | 32 | 0,59 | 1,89 | 1,67 | 0,41 | 0,9702 | 5,05 | 0,115 (0,0%) | 7,587 (42,2%) | 199 | 13 | 0,0 | 0,0 |
+| sfumature | 32 | 0,59 | 1,90 | 1,67 | 0,41 | 0,9702 | 5,05 | 0,115 (0,0%) | 7,588 (42,2%) | 199 | 13 | 0,0 | 0,0 |
 | trasparenza | 32 | 0,38 | 0,96 | 1,23 | 0,22 | 0,9879 | 0,00 | 0,113 (0,3%) | 0,130 (1,1%) | 74 | 6 | 0,0 | 0,0 |
 | tratti | 32 | 0,36 | 1,73 | 1,38 | 0,06 | 0,9885 | 0,02 | 0,091 (0,8%) | 0,145 (2,6%) | 89 | 12 | 0,0 | 0,0 |
 
@@ -182,9 +182,9 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
 | caffe-aurora · svi | 1 | 0,30 | 2,02 | 3,27 | 0,09 | 0,9967 | 0,01 | – | – | 725 | 76 | 0,0 | 0,0 |
-| faro-rosso · svi | 1 | 2,72 | 6,71 | 3,26 | 1,49 | 0,8488 | 2,48 | – | – | 50253 | 3566 | 0,0 | 101,4 |
+| faro-rosso · svi | 1 | 2,72 | 6,71 | 3,26 | 1,49 | 0,8488 | 2,48 | – | – | 50253 | 3566 | 0,0 | 101,3 |
 | lago-inverno · svi | 1 | 2,36 | 6,92 | 3,47 | 1,05 | 0,9063 | 0,45 | – | – | 55807 | 4135 | 0,0 | 0,0 |
-| lago-notte · svi | 1 | 2,05 | 5,80 | 3,34 | 1,08 | 0,9158 | 2,33 | – | – | 40260 | 2734 | 0,0 | 0,0 |
+| lago-notte · svi | 1 | 2,05 | 5,80 | 3,34 | 1,08 | 0,9158 | 2,32 | – | – | 40260 | 2734 | 0,0 | 0,0 |
 | lago-sereno · svi | 1 | 2,46 | 7,01 | 3,64 | 1,02 | 0,8897 | 1,29 | – | – | 44466 | 2999 | 0,0 | 0,0 |
 | marmellata · svi | 1 | 2,45 | 6,91 | 3,35 | 1,14 | 0,8925 | 1,11 | – | – | 38444 | 2783 | 0,0 | 6,6 |
 | re-bastoni · svi | 1 | 1,11 | 5,95 | 4,23 | 0,20 | 0,9838 | 0,09 | – | – | 12382 | 899 | 0,0 | 0,0 |
@@ -221,20 +221,20 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
 | svi | 48 px | 2,2 | 11,4 | 0,3 |
-| svi | 128 px | 10,6 | 57,1 | 0,9 |
-| svi | 256 px | 41,3 | 141,3 | 3,6 |
-| svi | 512 px | 148,5 | 327,1 | 14,3 |
-| svi | reali | 2080,4 | 2469,0 | 64,2 |
+| svi | 128 px | 10,8 | 57,5 | 0,9 |
+| svi | 256 px | 41,7 | 141,7 | 3,6 |
+| svi | 512 px | 151,2 | 327,8 | 14,3 |
+| svi | reali | 2069,2 | 2480,3 | 64,2 |
 | vtracer | 48 px | 0,5 | 2,6 | 0,8 |
-| vtracer | 128 px | 2,0 | 16,6 | 3,2 |
-| vtracer | 256 px | 6,1 | 50,1 | 6,9 |
-| vtracer | 512 px | 19,5 | 162,3 | 27,3 |
-| vtracer | reali | 1310,3 | 4287,2 | 200,4 |
+| vtracer | 128 px | 2,0 | 16,7 | 3,2 |
+| vtracer | 256 px | 6,1 | 50,9 | 6,9 |
+| vtracer | 512 px | 19,9 | 156,2 | 27,3 |
+| vtracer | reali | 1267,9 | 5183,3 | 200,4 |
 | vtracer-cutout | 48 px | 0,6 | 2,3 | 0,8 |
-| vtracer-cutout | 128 px | 2,1 | 13,7 | 3,2 |
-| vtracer-cutout | 256 px | 6,2 | 44,6 | 6,9 |
-| vtracer-cutout | 512 px | 20,2 | 159,1 | 27,3 |
-| vtracer-cutout | reali | 1172,7 | 5632,3 | 200,4 |
+| vtracer-cutout | 128 px | 2,1 | 13,6 | 3,2 |
+| vtracer-cutout | 256 px | 6,1 | 45,6 | 6,9 |
+| vtracer-cutout | 512 px | 20,3 | 154,1 | 27,3 |
+| vtracer-cutout | reali | 1109,2 | 5128,3 | 200,4 |
 
 ## Confronto con vector-magic
 

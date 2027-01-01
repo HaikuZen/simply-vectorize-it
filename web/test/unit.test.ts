@@ -42,6 +42,13 @@ test("le statistiche contano forme, nodi e colori", () => {
   assert.deepEqual(stats(svg), { shapes: 3, nodes: 10, colors: 2, gradients: 1 });
 });
 
+test("un comando può valere per più segmenti, e un tratto sotto le giunture non è una forma", () => {
+  const svg =
+    '<path fill="#ff0000" d="M1 1h-.5V.5.25l.5.5-1-.5 2 2c1 1.5.5 2-3 .5A5 5 0 0 1 2 .5 5 5 0 0 1 1 1Z"/>' +
+    '<g fill="none"><path stroke="#ff0000" vector-effect="non-scaling-stroke" d="M0 0h3m1 1v2"/></g>';
+  assert.deepEqual(stats(svg), { shapes: 1, nodes: 13, colors: 1, gradients: 0 });
+});
+
 test("il file scaricato prende il nome dell'originale", () => {
   assert.equal(svgName("logo.v2.png"), "logo.v2.svg");
   assert.equal(svgName(".png"), "immagine.svg");
