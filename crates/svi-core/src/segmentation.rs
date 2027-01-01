@@ -15,7 +15,7 @@ use crate::regions::{self, Regions};
 use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL};
 use crate::{
-    Error, Options, RgbaImage, denoise, edge, fit, halo, letters, merge, mixture, palette, svg,
+    Error, Options, RgbaImage, denoise, edge, fit, halo, ink, letters, merge, mixture, palette, svg,
 };
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
@@ -112,6 +112,17 @@ impl Noisy<'_> {
             return Err(Error::TooComplex);
         }
         palette::repaint(&mut indexed, self.raw, solid);
+        if flat.is_none() {
+            let image = ink::Image {
+                raw: self.raw,
+                resolved: &self.resolved,
+                solid: &solid,
+                fixed: options.colors.is_some(),
+            };
+            ink::clean(&mut indexed, regions, &image);
+            indexed.compact();
+            regions = segment(&mut indexed);
+        }
         Ok((indexed, regions, Some(detail)))
     }
 

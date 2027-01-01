@@ -20,9 +20,15 @@ const CONTRAST: f32 = 0.2;
 const SAME_INK: f32 = 0.08;
 /// Una fila più corta può essere un caso.
 const MIN_LETTERS: usize = 5;
+/// Ne servono di più se hanno tinte diverse: può essere una fila di pennellate.
+const MIN_FADED: usize = 7;
 /// Scarto massimo dei pixel dal colore della lettera, rispetto al contrasto.
 /// Volti e oggetti dipinti sono meno uniformi dell'inchiostro.
 const UNEVEN: f32 = 0.25;
+/// Quanto un colore sbiadito può scostarsi da quello pieno, in direzione dello
+/// sfondo, e la parte di differenza dallo sfondo che conserva almeno.
+const ASIDE: f32 = 0.06;
+const KEPT: f32 = 0.4;
 /// Margine attorno a ogni riga in cui lo sfondo resta quello piatto.
 const MARGIN: usize = 3;
 
@@ -51,13 +57,21 @@ impl Shape {
         self.y.1 - self.y.0 + 1
     }
 
-    fn is_letter(&self) -> bool {
+    /// Ha le dimensioni di una lettera.
+    fn fits(&self) -> bool {
+        self.y.0 <= self.y.1
+            && HEIGHT.contains(&self.height())
+            && self.x.1 - self.x.0 < MAX_WIDTH * self.height()
+    }
+
+    /// `faded` accetta anche quelle troppo sottili per avere pixel lontani dai
+    /// bordi.
+    fn is_letter(&self, faded: bool) -> bool {
         let contrast = self.contrast.0 / self.contrast.1.max(1) as f32;
         let spread = (self.spread.0 / self.spread.1.max(1) as f32).sqrt();
-        HEIGHT.contains(&self.height())
-            && self.x.1 - self.x.0 < MAX_WIDTH * self.height()
+        self.fits()
             && contrast >= CONTRAST
-            && self.spread.1 > 0
+            && (faded || self.spread.1 > 0)
             && spread <= UNEVEN * contrast
     }
 
@@ -71,15 +85,21 @@ impl Shape {
     }
 }
 
-struct Found {
+pub struct Found {
     /// Per ogni regione il gruppo di lettere che ne condivide riga e colore;
     /// zero se non è una lettera.
-    groups: Vec<u32>,
+    pub groups: Vec<u32>,
     /// Per ogni pixel la riga in cui cade, zero se nessuna.
-    zones: Vec<u32>,
+    pub zones: Vec<u32>,
 }
 
-fn find(source: &Source) -> Found {
+/// Cerca le scritte anche dove le lettere sono più o meno sbiadite. Le zone sono
+/// più larghe, per comprendere la lettera che segue.
+pub fn find_faded(source: &Source) -> Found {
+    find(source, true)
+}
+
+fn find(source: &Source, faded: bool) -> Found {
     let regions = source.flat;
     let (w, labels) = (regions.width, &regions.labels);
     let count = regions.areas.len();
@@ -99,10 +119,6 @@ fn find(source: &Source) -> Found {
         let shape = &mut shapes[label];
         shape.x = (shape.x.0.min(x), shape.x.1.max(x));
         shape.y = (shape.y.0.min(y), shape.y.1.max(y));
-        if (source.solid)(i) {
-            shape.spread.0 += distance_sq(&even(source.pixels[i]), ink(label));
-            shape.spread.1 += 1;
-        }
         let before = [(x > 0).then(|| i - 1), (y > 0).then(|| i - w)];
         for other in before.into_iter().flatten().map(|j| labels[j] as usize) {
             if other != label {
@@ -114,13 +130,25 @@ fn find(source: &Source) -> Found {
             }
         }
     }
+    // Solo per le forme che possono essere lettere: il confronto costa.
+    let fits: Vec<bool> = shapes.iter().map(Shape::fits).collect();
+    for (i, &label) in labels.iter().enumerate() {
+        let label = label as usize;
+        if fits[label] && (source.solid)(i) {
+            let spread = &mut shapes[label].spread;
+            spread.0 += distance_sq(&even(source.pixels[i]), ink(label));
+            spread.1 += 1;
+        }
+    }
 
     // Da ogni lettera si guarda a destra, a più altezze.
     let mut rows: Vec<u32> = (0..count as u32).collect();
     let mut inks = rows.clone();
+    // Come `inks`, ma solo tra lettere sicure.
+    let mut sure = rows.clone();
     let mut pairs = Vec::new();
     for (a, shape) in shapes.iter().enumerate().skip(1) {
-        if !shape.is_letter() {
+        if !shape.is_letter(faded) {
             continue;
         }
         let height = shape.height();
@@ -144,10 +172,14 @@ fn find(source: &Source) -> Found {
                 }
                 crossed += 1;
                 if crossed == 2 {
-                    if shapes[b].is_letter() && shape.continues(&shapes[b]) {
+                    if shapes[b].is_letter(faded) && shape.continues(&shapes[b]) {
                         join(&mut rows, a as u32, b as u32);
                         pairs.push((a, b, middle));
-                        if distance_sq(ink(a), ink(b)) < SAME_INK * SAME_INK {
+                        let same = distance_sq(ink(a), ink(b)) < SAME_INK * SAME_INK;
+                        if same && shape.is_letter(false) && shapes[b].is_letter(false) {
+                            join(&mut sure, a as u32, b as u32);
+                        }
+                        if same || faded && fades(ink(a), ink(b), ink(middle)) {
                             join(&mut inks, a as u32, b as u32);
                         }
                     }
@@ -156,14 +188,17 @@ fn find(source: &Source) -> Found {
             }
         }
     }
-    let mut sizes = vec![0; count];
+    let (mut sizes, mut certain) = (vec![0; count], vec![0; count]);
     for i in 0..count as u32 {
         sizes[root(&mut inks, i) as usize] += 1;
+        certain[root(&mut sure, i) as usize] += 1;
     }
     // Una riga vale se ha abbastanza lettere dello stesso colore.
     let mut valid = vec![false; count];
     for i in 0..count as u32 {
-        if sizes[root(&mut inks, i) as usize] >= MIN_LETTERS {
+        if certain[root(&mut sure, i) as usize] >= MIN_LETTERS
+            || sizes[root(&mut inks, i) as usize] >= MIN_FADED
+        {
             valid[root(&mut rows, i) as usize] = true;
         }
     }
@@ -190,8 +225,13 @@ fn find(source: &Source) -> Found {
         let row = root(&mut rows, a as u32);
         if valid[row as usize] {
             let (a, b) = (&shapes[a], &shapes[b]);
-            let x0 = a.x.0.min(b.x.0).saturating_sub(MARGIN);
-            let x1 = w.min(a.x.1.max(b.x.1) + MARGIN + 1);
+            let side = if faded {
+                MARGIN.max(a.height().min(b.height()))
+            } else {
+                MARGIN
+            };
+            let x0 = a.x.0.min(b.x.0).saturating_sub(side);
+            let x1 = w.min(a.x.1.max(b.x.1) + side + 1);
             let y0 = a.y.0.min(b.y.0).saturating_sub(MARGIN);
             let y1 = regions.height.min(a.y.1.max(b.y.1) + MARGIN + 1);
             for y in y0..y1 {
@@ -214,6 +254,23 @@ fn find(source: &Source) -> Found {
     Found { groups, zones }
 }
 
+/// Uno dei due colori è l'altro sbiadito verso lo sfondo.
+fn fades(a: &Perceptual, b: &Perceptual, ground: &Perceptual) -> bool {
+    let (full, pale) = if distance_sq(a, ground) >= distance_sq(b, ground) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let (mut dot, mut norm) = (0.0, 0.0);
+    for k in 0..4 {
+        dot += (pale[k] - ground[k]) * (full[k] - ground[k]);
+        norm += (full[k] - ground[k]) * (full[k] - ground[k]);
+    }
+    let t = dot / norm.max(1e-9);
+    let nearest = std::array::from_fn(|k| ground[k] + t * (full[k] - ground[k]));
+    t > KEPT && distance_sq(&nearest, pale) < ASIDE * ASIDE
+}
+
 fn root(parents: &mut [u32], mut i: u32) -> u32 {
     while parents[i as usize] != i {
         parents[i as usize] = parents[parents[i as usize] as usize];
@@ -232,7 +289,7 @@ fn join(parents: &mut [u32], a: u32, b: u32) {
 /// le assorbono le fasce che proseguono fuori dalla riga, che restano com'erano,
 /// altrimenti la riga si vedrebbe come un riquadro.
 pub fn restore(detailed: &mut [u32], source: &Source) {
-    let Found { groups, zones } = find(source);
+    let Found { groups, zones } = find(source, false);
     let (w, labels) = (source.flat.width, &source.flat.labels);
     let behind = |i: usize| zones[i] > 0 && groups[labels[i] as usize] == 0;
     let mut next = detailed.iter().max().map_or(0, |&l| l + 1);
@@ -323,12 +380,13 @@ mod tests {
             .iter()
             .map(|&p| indexed.palette[usize::from(p)])
             .collect();
-        let found = find(&Source {
+        let source = Source {
             flat: &flat,
             palette: &indexed.palette,
             pixels: &colors,
             solid: &|_| true,
-        });
+        };
+        let found = find(&source, false);
         let mut groups: Vec<_> = found.groups.into_iter().filter(|&g| g > 0).collect();
         let count = groups.len();
         groups.dedup();
