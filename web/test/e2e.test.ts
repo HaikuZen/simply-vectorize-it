@@ -529,11 +529,18 @@ test("accetta file trascinati", async () => {
 });
 
 test("accetta immagini incollate", async () => {
-  // Un'immagine copiata davvero: negli eventi creati da uno script Firefox
-  // ignora i file.
-  if (engine === "chromium") {
-    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  if (engine !== "chromium") {
+    // Senza schermo gli altri motori non passano le immagini degli appunti.
+    await page.evaluate((bytes) => {
+      const event = new ClipboardEvent("paste", { bubbles: true });
+      const files = [new File([Uint8Array.from(bytes)], "incollata.bmp")];
+      Object.defineProperty(event, "clipboardData", { value: { files } });
+      document.body.dispatchEvent(event);
+    }, [...other]);
+    await page.waitForSelector('#download[download="incollata.svg"]');
+    return clean();
   }
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     [canvas.width, canvas.height] = [40, 30];
