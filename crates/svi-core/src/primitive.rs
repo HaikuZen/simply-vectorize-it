@@ -8,6 +8,37 @@ use std::f64::consts::FRAC_PI_2;
 
 use crate::fit::{Curve, Point, Samples, Segment, point};
 
+/// Punti lungo un arco minore di mezzo giro, l'ultimo compreso.
+pub fn flatten(from: Point, radii: Point, angle: f64, clockwise: bool, end: Point) -> Vec<Point> {
+    const PARTS: u32 = 8;
+    // Nelle coordinate dell'ellisse l'arco è parte di un cerchio unitario.
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let inward = |p: Point| {
+        point(
+            (p.x * cos + p.y * sin) / radii.x,
+            (p.y * cos - p.x * sin) / radii.y,
+        )
+    };
+    let (a, b) = (inward(from), inward(end));
+    let half = (b - a) * 0.5;
+    let rise = (1.0 - half.dot(half)).max(0.0).sqrt();
+    let side = point(-half.y, half.x).unit().unwrap_or_default();
+    let center = a + half + side * if clockwise { rise } else { -rise };
+    let (u, v) = (a - center, b - center);
+    let turn = u.cross(v).atan2(u.dot(v));
+    (1..=PARTS)
+        .map(|i| {
+            if i == PARTS {
+                return end;
+            }
+            let (sin_t, cos_t) = (turn * f64::from(i) / f64::from(PARTS)).sin_cos();
+            let p = center + point(u.x * cos_t - u.y * sin_t, u.x * sin_t + u.y * cos_t);
+            let (x, y) = (p.x * radii.x, p.y * radii.y);
+            point(x * cos - y * sin, x * sin + y * cos)
+        })
+        .collect()
+}
+
 /// Area, baricentro e momenti centrali del secondo ordine di un poligono.
 struct Moments {
     area: f64,

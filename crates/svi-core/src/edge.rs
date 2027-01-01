@@ -24,6 +24,8 @@ const NOISE_PURE: f32 = 3.0;
 const PURE: f32 = 0.03;
 /// Distanza massima di un colore dal segmento tra le due regioni.
 const RESIDUAL: f32 = 0.08;
+/// Peso di un pixel accanto a più forme, dove la quota coperta non si sa.
+const CROWDED: f64 = 0.6;
 /// Contrasto minimo per fidarsi della copertura dei soli lati.
 const CLEAR: f32 = 0.05;
 /// Pixel esaminati per lato alla ricerca di un colore puro.
@@ -34,6 +36,8 @@ const MAX_UNDER: usize = 8;
 /// Campioni del confine descritto da una catena.
 pub struct Trace {
     pub points: Vec<Point>,
+    /// Quali campioni vengono da un lato verticale del reticolo.
+    pub upright: Vec<bool>,
     /// Scarto quadratico medio atteso rispetto al bordo vero.
     pub noise: f64,
     /// I campioni sono più precisi del pixel.
@@ -118,6 +122,7 @@ impl<'a> Edges<'a> {
         if !is_smooth(&crossings, contrast) {
             return Trace {
                 points: middles(),
+                upright: crossings.iter().map(|c| c.vertical).collect(),
                 noise: CRISP_NOISE,
                 smooth: false,
             };
@@ -125,13 +130,15 @@ impl<'a> Edges<'a> {
         // I lati quasi paralleli al bordo ripetono peggio ciò che dicono gli
         // altri: servono solo dove mancano.
         let n = crossings.len();
-        let points = (0..n)
+        let kept: Vec<&Crossing> = (0..n)
             .filter(|&i| {
                 crossings[i].good
                     || !(i.saturating_sub(2)..(i + 3).min(n)).any(|j| crossings[j].good)
             })
-            .map(|i| crossings[i].point)
-            .collect::<Vec<Point>>();
+            .map(|i| &crossings[i])
+            .collect();
+        let upright = kept.iter().map(|c| c.vertical).collect();
+        let points: Vec<Point> = kept.iter().map(|c| c.point).collect();
         let points = if self.noise > 0.0 {
             relax(&points, chain.ends.is_none())
         } else {
@@ -147,12 +154,47 @@ impl<'a> Edges<'a> {
         };
         Trace {
             points,
+            upright,
             noise: (error / contrast).clamp(floor, CRISP_NOISE),
             smooth: true,
         }
     }
 
-    fn color(&self, region: u32) -> &Blend {
+    pub fn area(&self, region: u32) -> u32 {
+        self.regions.areas[region as usize]
+    }
+
+    /// Parte di un pixel coperta da `region`, circondata dal colore di `around`,
+    /// e quanto fidarsene. `beside` riconosce le regioni che la circondano:
+    /// accanto alle altre si sa solo a chi è stato assegnato il pixel.
+    pub fn share(
+        &self,
+        x: i64,
+        y: i64,
+        region: u32,
+        around: u32,
+        beside: impl Fn(u32) -> bool,
+    ) -> (f64, f64) {
+        let (w, h) = (self.regions.width as i64, self.regions.height as i64);
+        let label = |x: i64, y: i64| {
+            (x >= 0 && y >= 0 && x < w && y < h).then(|| self.regions.labels[(y * w + x) as usize])
+        };
+        let Some(own) = label(x, y) else {
+            return (0.0, 0.0);
+        };
+        let alone = (-1..2)
+            .flat_map(|dy| (-1..2).map(move |dx| (x + dx, y + dy)))
+            .filter_map(|(x, y)| label(x, y))
+            .all(|l| l == region || beside(l));
+        if !alone {
+            return (f64::from(u8::from(own == region)), CROWDED);
+        }
+        let c = &self.pixels[(y * w + x) as usize];
+        let (t, _) = coverage(c, self.color(region), self.color(around));
+        (f64::from(t.clamp(0.0, 1.0)), 1.0)
+    }
+
+    pub fn color(&self, region: u32) -> &Blend {
         &self.palette[usize::from(self.regions.colors[region as usize])]
     }
 

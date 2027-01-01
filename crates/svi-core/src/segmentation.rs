@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::mixture::{Blend, blend, unblend};
 use crate::regions::{self, Regions};
+use crate::topology;
 use crate::{Error, Options, RgbaImage, denoise, edge, fit, merge, mixture, palette, svg};
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
@@ -116,11 +117,20 @@ impl Segmentation {
                 (0..self.regions.colors.len() as u32).collect(),
             ),
         };
-        let topology = crate::topology::build(regions);
+        let topology = topology::build(regions);
+        let original = edited.as_ref().map(|_| topology::build(&self.regions));
         let curves = {
             let edges = edge::Edges::new(&self.pixels, &self.palette, &self.regions, self.noise);
             let (width, height) = (regions.width as u32, regions.height as u32);
-            fit::fit_all(&topology, &edges, width, height, options.tolerance)
+            let original = original.as_ref().unwrap_or(&topology);
+            fit::fit_all(
+                &topology,
+                original,
+                &edges,
+                width,
+                height,
+                options.tolerance,
+            )
         };
         let svg = svg::write(regions, palette, &topology, &curves, options);
         Ok(Drawing { svg, groups })

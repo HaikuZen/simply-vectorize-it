@@ -191,6 +191,22 @@
       "descrizione": "Emblema con sole e montagne",
       "origine": "Scritto per questo progetto",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "titoli",
+      "file": "scritte/titoli.svg",
+      "categoria": "scritte",
+      "descrizione": "Righe di testo di altezza decrescente",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "etichetta",
+      "file": "scritte/etichetta.svg",
+      "categoria": "scritte",
+      "descrizione": "Scritte colorate su due fondi",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }
