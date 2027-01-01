@@ -12,6 +12,7 @@ use std::ops::{Add, Mul, Sub};
 use crate::edge::{Edges, Trace};
 use crate::primitive;
 use crate::refine::refine;
+use crate::strand::{Strand, strands};
 use crate::topology::{Chain, OUTSIDE, Topology, Vertex};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -163,28 +164,46 @@ pub fn fit_all(
     } else {
         PARTS
     };
-    let samples: Vec<Option<Samples>> = topology
-        .chains
+    let strands = strands(topology, edges);
+    let traced: Vec<Option<Samples>> = strands
         .iter()
-        .map(|chain| {
+        .map(|strand| {
+            let chain = &strand.chain;
             let border = chain.left == OUTSIDE || chain.right == OUTSIDE;
             (!border)
                 .then(|| Samples::new(edges.trace(chain), chain.ends.is_none(), tolerance, parts))
         })
         .collect();
-    let nodes = place_nodes(topology, &samples, width, height);
-    let mut curves: Vec<Curve> = topology
-        .chains
-        .iter()
-        .zip(&samples)
-        .map(|(chain, samples)| {
-            let ends = chain
-                .ends
-                .map(|[a, b]| [nodes[a as usize], nodes[b as usize]]);
-            match samples {
+    let mut nodes = place_nodes(topology, &strands, &traced, width, height);
+    let mut curves: Vec<Option<Curve>> = vec![None; topology.chains.len()];
+    let mut samples: Vec<Option<Samples>> = topology.chains.iter().map(|_| None).collect();
+    for (strand, traced) in strands.iter().zip(traced) {
+        let chain = &strand.chain;
+        let ends = chain
+            .ends
+            .map(|[a, b]| [nodes[a as usize], nodes[b as usize]]);
+        if let Some(i) = strand.single() {
+            curves[i] = Some(match &traced {
                 Some(samples) => fit_chain(chain, samples, ends),
                 None => polyline(chain, ends),
-            }
+            });
+            samples[i] = traced;
+        } else if let Some(samples) = &traced {
+            let curve = fit_free(chain, samples, ends);
+            strand.split(&curve, &mut nodes, &mut curves);
+        }
+    }
+    // Ogni catena appartiene a un filo.
+    let mut curves: Vec<Curve> = curves
+        .into_iter()
+        .zip(&topology.chains)
+        .map(|(curve, chain)| {
+            curve.unwrap_or_else(|| {
+                let ends = chain
+                    .ends
+                    .map(|[a, b]| [nodes[a as usize], nodes[b as usize]]);
+                polyline(chain, ends)
+            })
         })
         .collect();
     if parts > 1 {
@@ -389,14 +408,15 @@ fn end_line(samples: &Samples, at_start: bool) -> Option<Line> {
 
 fn place_nodes(
     topology: &Topology,
+    strands: &[Strand],
     samples: &[Option<Samples>],
     width: u32,
     height: u32,
 ) -> Vec<Point> {
     // Equazioni normali della distanza al quadrato dalle rette che arrivano.
     let mut system = vec![[0.0f64; 5]; topology.nodes.len()];
-    for (chain, samples) in topology.chains.iter().zip(samples) {
-        let (Some(ends), Some(samples)) = (chain.ends, samples) else {
+    for (strand, samples) in strands.iter().zip(samples) {
+        let (Some(ends), Some(samples)) = (strand.chain.ends, samples) else {
             continue;
         };
         for (end, at_start) in ends.into_iter().zip([true, false]) {
@@ -450,6 +470,15 @@ fn fit_chain(chain: &Chain, samples: &Samples, ends: Option<[Point; 2]>) -> Curv
         && let Some(curve) = primitive::detect(samples)
     {
         return curve;
+    }
+    fit_free(chain, samples, ends)
+}
+
+/// Come `fit_chain`, ma senza cerchi né altre primitive.
+fn fit_free(chain: &Chain, samples: &Samples, ends: Option<[Point; 2]>) -> Curve {
+    let n = samples.points.len() as isize;
+    if samples.closed && n <= if samples.skip > 0 { 5 } else { 8 } {
+        return polyline(chain, ends);
     }
     let breaks = best_breaks(samples, ends);
     let count = breaks.len() - 1;

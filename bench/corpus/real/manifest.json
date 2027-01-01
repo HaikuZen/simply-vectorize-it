@@ -35,6 +35,66 @@
       "sha256": "5aceebb16dfd1e87e42ff581da4cca8838e75a2e70e610ac59b801db743b3acf",
       "origine": "Produzione del proprietario del repository",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "faro-rosso",
+      "file": "faro-rosso.jpg",
+      "descrizione": "Locandina dipinta con due volti inventati, titolo e righe di testo piccole",
+      "categoria": "illustrazione",
+      "larghezza": 864,
+      "altezza": 1152,
+      "formato": "JPEG 4:2:0",
+      "sha256": "48e74f08bd95c506e34e479a597f6823823d1dc8dbf812076f6e92f7df3dcf34",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "lago-sereno",
+      "file": "lago-sereno.jpg",
+      "descrizione": "Manifesto con testo sopra un cielo sfumato",
+      "categoria": "illustrazione",
+      "larghezza": 864,
+      "altezza": 1152,
+      "formato": "JPEG 4:2:0",
+      "sha256": "1c26b9c8a1d8d638c251d9caebb9266c9affb2996a0449c0f4799ad74240bc3b",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "via-di-citta",
+      "file": "via-di-citta.jpg",
+      "descrizione": "Via dipinta con finestre e colonne in fila, senza testo",
+      "categoria": "illustrazione",
+      "larghezza": 1152,
+      "altezza": 864,
+      "formato": "JPEG 4:2:0",
+      "sha256": "b817d71a0e2382f75361b9559a159caf1ca33abcd000424c74469bb8faf66aeb",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "marmellata",
+      "file": "marmellata.jpg",
+      "descrizione": "Etichetta dipinta con testo ad arco, obliquo e circolare",
+      "categoria": "illustrazione",
+      "larghezza": 1024,
+      "altezza": 1024,
+      "formato": "JPEG 4:2:0",
+      "sha256": "e8d4d38a5db37ef882aa582ec7bd2cadb186c70a7c8d8577cb03e52e9c342d1a",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "caffe-aurora",
+      "file": "caffe-aurora.jpg",
+      "descrizione": "Logo piatto con scritte",
+      "categoria": "logo",
+      "larghezza": 1024,
+      "altezza": 1024,
+      "formato": "JPEG 4:2:0",
+      "sha256": "87c1b1f4e76dcaf535176df4846b02016306d742a89cfab73b51d08497225761",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }

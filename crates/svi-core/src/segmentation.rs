@@ -105,7 +105,8 @@ impl Noisy<'_> {
         Ok((indexed, regions, Some(detail)))
     }
 
-    /// Scarto mediano tra i pixel, lontano dai bordi, e il loro colore piatto.
+    /// Scarto tra i pixel, lontano dai bordi, e il loro colore piatto, che quattro
+    /// pixel su cinque non superano.
     fn misfit(&self, indexed: &Indexed) -> f32 {
         let even = |c: [u8; 4]| even_darks(perceptual(c));
         let palette: Vec<_> = indexed.palette.iter().map(|&c| even(c)).collect();
@@ -120,8 +121,8 @@ impl Noisy<'_> {
         if gaps.is_empty() {
             return 0.0;
         }
-        let middle = gaps.len() / 2;
-        gaps.select_nth_unstable_by(middle, f32::total_cmp).1.sqrt()
+        let most = gaps.len() * 4 / 5;
+        gaps.select_nth_unstable_by(most, f32::total_cmp).1.sqrt()
     }
 }
 

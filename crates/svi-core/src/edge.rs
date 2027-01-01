@@ -160,6 +160,17 @@ impl<'a> Edges<'a> {
         }
     }
 
+    /// Immagine con artefatti JPEG o trame.
+    pub fn noisy(&self) -> bool {
+        self.noise > 0.0
+    }
+
+    /// Differenza di colore tra le regioni ai lati di un lato unitario.
+    pub fn contrast(&self, side: &[Vertex]) -> f32 {
+        let (left, right) = self.pair(side);
+        distance(self.color(left), self.color(right))
+    }
+
     pub fn area(&self, region: u32) -> u32 {
         self.regions.areas[region as usize]
     }
