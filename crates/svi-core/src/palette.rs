@@ -16,6 +16,38 @@ pub struct Indexed {
     pub pixels: Vec<u16>,
 }
 
+impl Indexed {
+    /// Indice di un colore, aggiunto se manca.
+    pub fn add(&mut self, color: [u8; 4]) -> u16 {
+        let known = self.palette.iter().position(|&c| c == color);
+        known.unwrap_or_else(|| {
+            self.palette.push(color);
+            self.palette.len() - 1
+        }) as u16
+    }
+
+    /// Toglie dalla palette i colori che nessun pixel usa.
+    pub fn compact(&mut self) {
+        let mut used = vec![false; self.palette.len()];
+        for &pixel in &self.pixels {
+            used[usize::from(pixel)] = true;
+        }
+        let mut next = 0;
+        let names: Vec<u16> = used
+            .iter()
+            .map(|&used| {
+                next += u16::from(used);
+                next.saturating_sub(1)
+            })
+            .collect();
+        for pixel in &mut self.pixels {
+            *pixel = names[usize::from(*pixel)];
+        }
+        let mut used = used.into_iter();
+        self.palette.retain(|_| used.next() == Some(true));
+    }
+}
+
 struct Entry {
     key: u32,
     count: u64,
@@ -234,6 +266,20 @@ fn representative<'a>(leader: &Entry, members: impl Iterator<Item = &'a Entry>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unused_colors_are_dropped() {
+        let gray = |v| [v, v, v, 255];
+        let mut indexed = Indexed {
+            palette: [0, 1, 2, 3].map(gray).to_vec(),
+            pixels: vec![3, 1, 3],
+        };
+        indexed.compact();
+        assert_eq!(indexed.palette, [gray(1), gray(3)]);
+        assert_eq!(indexed.pixels, [1, 0, 1]);
+        assert_eq!((indexed.add(gray(3)), indexed.add(gray(7))), (1, 2));
+    }
+
     #[test]
     fn flat_colors_are_exact() {
         let (a, b, c) = ([233, 237, 242, 255], [211, 219, 230, 255], [9, 9, 9, 0]);

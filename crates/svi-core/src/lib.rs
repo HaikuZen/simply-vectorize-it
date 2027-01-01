@@ -14,6 +14,7 @@ mod fit;
 mod fusion;
 mod gradient;
 mod halo;
+mod ink;
 mod letters;
 mod merge;
 mod mixture;

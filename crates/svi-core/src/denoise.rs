@@ -121,21 +121,35 @@ pub fn smooth(mut from: Vec<Blend>, w: usize, h: usize, noise: f32) -> Vec<Blend
 /// La crominanza conta meno: il JPEG la conserva a metà risoluzione.
 const CHROMA: f32 = 0.4;
 
-fn split(c: &Blend) -> Blend {
+/// Luminosità e crominanza, ognuna con il proprio peso nelle distanze.
+pub fn weigh(c: &Blend, light: f32, tint: f32) -> Blend {
     let y = luma(c);
-    [y, (c[2] - y) * CHROMA, (c[0] - y) * CHROMA, c[3]]
+    [y * light, (c[2] - y) * tint, (c[0] - y) * tint, c[3]]
 }
 
-fn join([y, b, r, a]: &Blend) -> Blend {
+pub fn split(c: &Blend) -> Blend {
+    weigh(c, 1.0, CHROMA)
+}
+
+pub fn join([y, b, r, a]: &Blend) -> Blend {
     let (b, r) = (b / CHROMA + y, r / CHROMA + y);
     [r, (y - 0.299 * r - 0.114 * b) / 0.587, b, *a]
 }
+
+/// Pesi per attribuire i pixel dei bordi: tra due grigi la distanza resta quella
+/// tra i colori, mentre la tinta, che sfuma più in là, conta la metà.
+const CLIMB_LIGHT: f32 = 1.732;
+const CLIMB_TINT: f32 = 0.866;
 
 /// Attribuisce ogni pixel intermedio al colore verso cui tende: finché sta su
 /// un pendio tra due vicini opposti, passa a quello più simile. Restano fermi
 /// zone piatte, creste e valli, cioè i tratti sottili.
 pub fn climb(pixels: &[Blend], w: usize, h: usize, noise: f32) -> Vec<u32> {
     let contrast = (noise * RANGE).max(CONTRAST);
+    let pixels: Vec<Blend> = pixels
+        .iter()
+        .map(|c| weigh(c, CLIMB_LIGHT, CLIMB_TINT))
+        .collect();
     let next: Vec<u32> = (0..pixels.len())
         .map(|i| {
             let (x, y) = ((i % w) as isize, (i / w) as isize);

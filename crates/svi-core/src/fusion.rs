@@ -36,6 +36,9 @@ const MAX_SAMPLES: usize = 2000;
 /// Colori di una sfumatura, e riduzione dell'errore che ne giustifica uno in più.
 const MAX_STOPS: usize = 8;
 const WORTH: f64 = 0.93;
+/// Legame tra i colori vicini di una sfumatura, in pixel. Le immagini pulite ne
+/// fanno a meno.
+const TIE: f64 = 0.1;
 
 /// Regioni da disegnare come una sola.
 pub struct Fusion {
@@ -58,6 +61,8 @@ struct Seam {
 }
 
 struct Field<'a> {
+    /// [`TIE`], oppure zero.
+    tie: f64,
     pixels: &'a [Blend],
     width: usize,
     /// Colore uniforme e sfumatura propria di ogni regione.
@@ -97,6 +102,7 @@ pub fn fuse(
     let colors: Vec<Blend> = palette.iter().map(|&c| blend(c)).collect();
     let flat = |r: u32| &colors[usize::from(regions.colors[r as usize])];
     let mut field = Field {
+        tie: if tints == Tints::Clean { 0.0 } else { TIE },
         pixels,
         width: w,
         flat: (0..count as u32)
@@ -232,7 +238,7 @@ impl Field<'_> {
             .step_by(total.div_ceil(MAX_SAMPLES))
             .map(|&i| self.sample(i as usize))
             .collect();
-        let Some(gradient) = common(&samples) else {
+        let Some(gradient) = common(&samples, self.tie) else {
             return;
         };
         if ![a, b].into_iter().all(|r| self.fits(r, &gradient)) {
@@ -310,7 +316,7 @@ fn gap_sq(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// Sfumatura ai minimi quadrati, con il numero di colori che serve.
-fn common(samples: &[Sample]) -> Option<Gradient> {
+fn common(samples: &[Sample], tie: f64) -> Option<Gradient> {
     let mut sums = Sums::default();
     for &(at, color) in samples {
         sums.add(at, color);
@@ -322,7 +328,7 @@ fn common(samples: &[Sample]) -> Option<Gradient> {
     let at: Vec<f64> = along.iter().map(|t| (t - low) / (high - low)).collect();
     let mut best: Option<(Vec<[f64; 3]>, f64)> = None;
     for stops in 2..=MAX_STOPS {
-        let found = profile(samples, &at, stops);
+        let found = profile(samples, &at, stops, tie);
         if best.as_ref().is_none_or(|b| found.1 < b.1 * WORTH) {
             best = Some(found);
         }
@@ -343,15 +349,17 @@ fn common(samples: &[Sample]) -> Option<Gradient> {
 }
 
 /// Profilo lineare a tratti con `stops` colori equidistanti, e il suo errore.
-fn profile(samples: &[Sample], at: &[f64], stops: usize) -> (Vec<[f64; 3]>, f64) {
+fn profile(samples: &[Sample], at: &[f64], stops: usize, tie: f64) -> (Vec<[f64; 3]>, f64) {
     let place = |t: f64| {
         let t = t * (stops - 1) as f64;
         let i = (t as usize).min(stops - 2);
         (i, t - i as f64)
     };
-    // Equazioni normali, tridiagonali. Il termine iniziale evita divisioni per
-    // zero nei tratti senza pixel.
-    let (mut main, mut side) = (vec![1e-6; stops], vec![0.0; stops]);
+    // Equazioni normali, tridiagonali. Ogni colore è legato appena a quelli
+    // accanto: da solo, in un tratto senza pixel, diventerebbe nero. Il termine
+    // fisso evita divisioni per zero.
+    let (mut main, mut side) = (vec![1e-6 + 2.0 * tie; stops], vec![-tie; stops]);
+    (main[0], main[stops - 1]) = (1e-6 + tie, 1e-6 + tie);
     let mut out = vec![[0.0; 3]; stops];
     for (&t, (_, color)) in at.iter().zip(samples) {
         let (i, f) = place(t);
@@ -464,6 +472,7 @@ mod tests {
                 }],
                 around: vec![vec![], vec![], vec![0], vec![0]],
                 error: vec![0.0; 4],
+                tie: TIE,
                 roots: (0..4).collect(),
                 gradients: vec![None; 4],
             };
@@ -488,5 +497,16 @@ mod tests {
             [r, g + if y < 24 { 0 } else { 60 }, b, a]
         });
         assert_eq!(fusion.roots, [0, 1, 1, 3, 3]);
+    }
+
+    #[test]
+    fn a_stretch_without_pixels_takes_the_colors_around_it() {
+        let at = [0.0, 0.05, 0.1, 0.9, 0.95, 1.0];
+        let samples = at.map(|t| ([t, 0.0], [0.5 + 0.2 * t; 3]));
+        let (colors, _) = profile(&samples, &at, 8, TIE);
+        for (i, c) in colors.iter().enumerate() {
+            let expected = 0.5 + 0.2 * i as f64 / 7.0;
+            assert!((c[0] - expected).abs() < 0.03, "{i}: {c:?}");
+        }
     }
 }

@@ -5,6 +5,9 @@
 //! posizione media del bordo in quella riga, esatta per un bordo dritto.
 //! Dove non ci sono pixel misti resta il punto medio del lato del reticolo.
 
+use std::borrow::Cow;
+
+use crate::denoise::weigh;
 use crate::fit::{Point, point};
 use crate::mixture::{Blend, blend, coverage, distance, leaking};
 use crate::regions::Regions;
@@ -20,6 +23,11 @@ const NOISY_FLOOR: f64 = 0.12;
 /// Quanto gli artefatti allargano le soglie `RESIDUAL` e `PURE`.
 const NOISE_RESIDUAL: f32 = 20.0;
 const NOISE_PURE: f32 = 3.0;
+/// Pesi di luminosità e tinta in un'immagine con artefatti JPEG. La tinta vi è
+/// conservata a metà risoluzione: ai bordi sposterebbe la posizione, quindi serve
+/// solo tra colori ugualmente chiari.
+const LIGHT: f32 = 1.386;
+const TINT: f32 = 0.139;
 /// Coperture fuori da questo intervallo si considerano piene o nulle.
 const PURE: f32 = 0.03;
 /// Distanza massima di un colore dal segmento tra le due regioni.
@@ -47,7 +55,7 @@ pub struct Trace {
 pub struct Edges<'a> {
     /// Regioni di partenza, prima delle modifiche.
     regions: &'a Regions,
-    pixels: &'a [Blend],
+    pixels: Cow<'a, [Blend]>,
     /// Ampiezza degli artefatti JPEG.
     noise: f32,
     residual: f32,
@@ -79,6 +87,19 @@ struct Crossing {
 
 impl<'a> Edges<'a> {
     pub fn new(pixels: &'a [Blend], palette: &[[u8; 4]], regions: &'a Regions, noise: f32) -> Self {
+        let weigh = |c: Blend| {
+            if noise > 0.0 {
+                weigh(&c, LIGHT, TINT)
+            } else {
+                c
+            }
+        };
+        let pixels = if noise > 0.0 {
+            Cow::Owned(pixels.iter().map(|&c| weigh(c)).collect())
+        } else {
+            Cow::Borrowed(pixels)
+        };
+        let blend = |c: [u8; 4]| weigh(blend(c));
         let mut areas = vec![0u64; palette.len()];
         for (&color, &area) in regions.colors.iter().zip(&regions.areas).skip(1) {
             areas[usize::from(color)] += u64::from(area);
