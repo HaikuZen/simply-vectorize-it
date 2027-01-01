@@ -127,14 +127,14 @@ fn connect(pixels: &[u16], w: usize, h: usize) -> Regions {
     }
 }
 
-/// Assegna un colore a ogni regione e unisce quelle vicine che ne hanno uno
-/// uguale. Nessuna regione si spezza, nemmeno dove è unita solo in diagonale.
+/// Assegna un colore a ogni regione e unisce quelle vicine con la stessa chiave.
+/// Il colore di un gruppo è quello della sua prima regione. Nessuna regione si spezza, nemmeno dove è unita solo in diagonale.
 /// Restituisce anche la nuova regione di ognuna di quelle di partenza.
-pub fn regroup(regions: &Regions, colors: &[u16]) -> (Regions, Vec<u32>) {
+pub fn regroup(regions: &Regions, colors: &[u16], keys: &[u32]) -> (Regions, Vec<u32>) {
     let (w, h) = (regions.width, regions.height);
     let labels = &regions.labels;
     let mut sets = Sets((0..colors.len() as u32).collect());
-    let same = |a: u32, b: u32| colors[a as usize] == colors[b as usize];
+    let same = |a: u32, b: u32| keys[a as usize] == keys[b as usize];
     for i in 0..labels.len() {
         if i % w > 0 && same(labels[i], labels[i - 1]) {
             sets.union(labels[i], labels[i - 1]);

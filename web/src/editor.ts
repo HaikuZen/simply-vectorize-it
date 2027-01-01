@@ -129,7 +129,7 @@ export class Editor {
       return;
     }
     const region = this.#parts!.labels[Math.floor(y) * width + Math.floor(x)]!;
-    if (this.#merging) this.#mergeInto(this.#sheet!.indexOf(region));
+    if (this.#merging) this.#mergeInto(this.#sheet!.indexOf(region), region);
     else this.#select({ kind: "region", region });
   }
 
@@ -156,7 +156,8 @@ export class Editor {
     this.#veil();
   }
 
-  #mergeInto(target: number): void {
+  /** `region` manca se la destinazione è un colore del pannello. */
+  #mergeInto(target: number, region?: number): void {
     const sheet = this.#sheet;
     const from = this.#index();
     if (!sheet || from === undefined || !this.#ready) return;
@@ -169,7 +170,13 @@ export class Editor {
     if (this.#selection!.kind === "color") {
       this.#recolor(sheet.color(target));
     } else {
-      this.#apply(sheet.paint(sheet.members(this.#selection!, this.#drawn!.groups), target));
+      const { groups } = this.#drawn!;
+      const members = sheet.members(this.#selection!, groups);
+      this.#apply(
+        region === undefined
+          ? sheet.paint(members, target)
+          : sheet.join(members, region, groups, this.#size.width),
+      );
     }
   }
 
