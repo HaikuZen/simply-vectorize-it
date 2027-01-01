@@ -310,6 +310,8 @@ function place(): void {
     child.style.transform = `translate(${view.x}px, ${view.y}px)`;
     child.classList.toggle("pixelated", view.scale > 1 && child instanceof HTMLCanvasElement);
   }
+  // Un'immagine intera non ha dove spostarsi: un dito scorre la pagina.
+  for (const pane of panes) pane.classList.toggle("fitted", fitted);
   element("scale").textContent = `${number(view.scale * 100, view.scale < 0.1 ? 1 : 0)}%`;
 }
 
