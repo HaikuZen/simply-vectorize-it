@@ -26,6 +26,39 @@ pub fn perceptual(rgba: [u8; 4]) -> Perceptual {
     ]
 }
 
+/// Riduce le differenze tra i colori scuri, che `OKLab` esagera: due neri quasi
+/// uguali vi distano quanto due grigi ben distinti. La chiarezza segue la
+/// correzione proposta da Ottosson (2021), simile a quella di CIELAB; la tinta
+/// si riduce in proporzione. Bianco e nero restano dove sono.
+pub fn even_darks([l, a, b, alpha]: Perceptual) -> Perceptual {
+    const K1: f32 = 0.206;
+    const K2: f32 = 0.03;
+    const K3: f32 = (1.0 + K1) / (1.0 + K2);
+    if l <= 0.0 {
+        return [l, a, b, alpha];
+    }
+    let t = K3 * l - K1;
+    let scale = 0.5 * (t + (t * t + 4.0 * K2 * K3 * l).sqrt()) / l;
+    [l * scale, a * scale, b * scale, alpha]
+}
+
 pub fn distance_sq(a: &Perceptual, b: &Perceptual) -> f32 {
     a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dark_colors_are_not_overrated() {
+        let gap = |a: u8, b: u8, f: fn(Perceptual) -> Perceptual| {
+            let [a, b] = [a, b].map(|v| f(perceptual([v, v, v, 255])));
+            distance_sq(&a, &b).sqrt()
+        };
+        // Due neri quasi uguali contano meno di due grigi ben distinti.
+        assert!(gap(0, 14, |c| c) > gap(120, 160, |c| c));
+        assert!(gap(0, 14, even_darks) < 0.5 * gap(120, 160, even_darks));
+        assert!((gap(0, 255, even_darks) - 1.0).abs() < 1e-3);
+    }
 }
