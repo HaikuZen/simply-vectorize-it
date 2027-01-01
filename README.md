@@ -66,6 +66,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M4** Interfaccia web: caricamento, anteprima affiancata, zoom, parametri, download
 - [x] **M5** Robustezza JPEG e bassa risoluzione
 - [x] **M6** Editor della segmentazione: unione regioni e modifica della palette
+- [x] **M7** Sfumature lineari dentro le regioni
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 
@@ -100,7 +101,7 @@ cargo run --release -p svi-cli -- convert logo.png logo.svg
 cargo run --release -p svi-bench -- run
 ```
 
-Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Nelle illustrazioni e nelle fotografie `--detail`, da 0 a 100, regola il compromesso: valori bassi danno lettere pulite e pochi nodi, valori alti volti e colori più fedeli; se manca dipende dall'immagine. Le righe di testo orizzontali, alte fino a 48 pixel, si riconoscono e restano pulite anche con dettaglio alto. Restano due limiti: le sfumature diventano bande di colore, e in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
+Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Nelle illustrazioni e nelle fotografie `--detail`, da 0 a 100, regola il compromesso: valori bassi danno lettere pulite e pochi nodi, valori alti volti e colori più fedeli; se manca dipende dall'immagine. Le righe di testo orizzontali, alte fino a 48 pixel, si riconoscono e restano pulite anche con dettaglio alto. Dove il colore cambia gradualmente ogni regione riceve una sfumatura lineare; `--no-gradients` lascia un colore solo per forma, per esempio per taglio o stampa, e una forma modificata nell'interfaccia torna di un colore solo. Restano due limiti: una sfumatura è ancora divisa in fasce, che si raccordano ma restano forme separate, e quelle radiali si vedono; in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
 
 Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
 

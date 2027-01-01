@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use crate::Options;
 use crate::fit::{Curve, Point, Segment};
+use crate::gradient::Gradient;
 use crate::regions::Regions;
 use crate::topology::{OUTSIDE, Step, Topology};
 
@@ -13,14 +14,55 @@ use crate::topology::{OUTSIDE, Step, Topology};
 /// pixel in cui i due bordi sfumano, anche in diagonale.
 const SEAM: f64 = 1.75;
 
+/// Colori delle regioni.
+pub struct Paints<'a> {
+    pub palette: &'a [[u8; 4]],
+    /// Sfumatura di ogni regione, se non ha un colore solo.
+    pub gradients: &'a [Option<Gradient>],
+}
+
+/// Riempimento di una forma o colore di un tratto. L'ordine è quello di disegno.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Paint {
+    color: [u8; 4],
+    /// Regione di cui usare la sfumatura; zero se il colore è uno solo.
+    gradient: u32,
+}
+
+impl Paint {
+    fn value(self) -> String {
+        let [r, g, b, _] = self.color;
+        match self.gradient {
+            0 => hex([r, g, b]),
+            region => format!("url(#g{region})"),
+        }
+    }
+
+    fn fill(self) -> String {
+        let mut out = format!("fill=\"{}\"", self.value());
+        if self.color[3] < 255 {
+            let _ = write!(
+                out,
+                " fill-opacity=\"{:.3}\"",
+                f64::from(self.color[3]) / 255.0
+            );
+        }
+        out
+    }
+}
+
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 pub fn write(
     regions: &Regions,
-    palette: &[[u8; 4]],
+    paints: &Paints,
     topology: &Topology,
     curves: &[Curve],
     options: &Options,
 ) -> String {
-    let layers = Layers::new(regions, palette, topology);
+    let layers = Layers::new(regions, paints, topology);
     let format = Format::new(options.precision);
     // Ogni catena si arrotonda una volta sola: i due lati restano identici.
     let forward: Vec<Curve> = curves.iter().map(|c| format.round(c)).collect();
@@ -30,6 +72,7 @@ pub fn write(
     let mut out = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n"
     );
+    format.gradients(&mut out, paints.gradients);
     let mut seams = if options.seal_seams {
         layers.seams(&forward)
     } else {
@@ -44,7 +87,7 @@ pub fn write(
         String::new()
     };
     let same_style =
-        |a: &Shape, b: &Shape| a.depth == b.depth && options.group_by_color && a.color == b.color;
+        |a: &Shape, b: &Shape| a.depth == b.depth && options.group_by_color && a.paint == b.paint;
     let shapes = layers.shapes();
     // Un confine scritto due volte deve avere la stessa forma in entrambe.
     let mut shared = vec![false; topology.chains.len()];
@@ -60,13 +103,14 @@ pub fn write(
     for group in shapes.chunk_by(same_style) {
         if depth != Some(group[0].depth) {
             depth = Some(group[0].depth);
-            for ([r, g, b, _], traces) in seams.remove(&group[0].depth).unwrap_or_default() {
+            for (paint, traces) in seams.remove(&group[0].depth).unwrap_or_default() {
                 // I due bordi sfumano in un pixel dello schermo a ogni
                 // ingrandimento, quindi anche il tratto ha spessore fisso. Per
                 // restare coperto deve seguire esattamente il confine.
                 let _ = write!(
                     out,
-                    "<path fill=\"none\" stroke=\"#{r:02x}{g:02x}{b:02x}\" vector-effect=\"non-scaling-stroke\"{width} d=\""
+                    "<path fill=\"none\" stroke=\"{}\" vector-effect=\"non-scaling-stroke\"{width} d=\"",
+                    paint.value()
                 );
                 for curve in &traces {
                     let curve = format.round(curve);
@@ -76,7 +120,7 @@ pub fn write(
                 out.push_str("\"/>\n");
             }
         }
-        let style = style(group[0].color);
+        let style = group[0].paint.fill();
         if group.len() > 1 {
             let _ = writeln!(out, "<g {style}>");
         }
@@ -95,6 +139,10 @@ pub fn write(
             } else {
                 String::new()
             };
+            // La rotazione dell'elemento girerebbe anche la sua sfumatura.
+            let native = native.filter(|(_, geometry)| {
+                shape.paint.gradient == 0 || !geometry.contains("transform")
+            });
             if let Some((name, geometry)) = native {
                 let _ = writeln!(out, "<{name} {attributes}{geometry}/>");
                 continue;
@@ -124,7 +172,7 @@ pub fn write(
 
 struct Shape {
     depth: u32,
-    color: [u8; 4],
+    paint: Paint,
     loops: Vec<usize>,
 }
 
@@ -136,7 +184,7 @@ struct Shape {
 /// lascia trasparire lo sfondo tra due bordi sfumati.
 struct Layers<'a> {
     regions: &'a Regions,
-    palette: &'a [[u8; 4]],
+    paints: &'a Paints<'a>,
     topology: &'a Topology,
     /// Contorno esterno di ogni regione.
     outer: Vec<Option<usize>>,
@@ -149,11 +197,11 @@ struct Layers<'a> {
 }
 
 impl<'a> Layers<'a> {
-    fn new(regions: &'a Regions, palette: &'a [[u8; 4]], topology: &'a Topology) -> Self {
+    fn new(regions: &'a Regions, paints: &'a Paints<'a>, topology: &'a Topology) -> Self {
         let count = regions.colors.len();
         let mut layers = Self {
             regions,
-            palette,
+            paints,
             topology,
             outer: vec![None; count],
             holes: vec![Vec::new(); count],
@@ -202,7 +250,15 @@ impl<'a> Layers<'a> {
     }
 
     fn color(&self, region: u32) -> [u8; 4] {
-        self.palette[usize::from(self.regions.colors[region as usize])]
+        self.paints.palette[usize::from(self.regions.colors[region as usize])]
+    }
+
+    fn paint(&self, region: u32) -> Paint {
+        let gradient = self.paints.gradients[region as usize];
+        Paint {
+            color: self.color(region),
+            gradient: gradient.map_or(0, |_| region),
+        }
     }
 
     /// Il foro che contiene il gruppo è coperto dalla regione attorno.
@@ -227,7 +283,7 @@ impl<'a> Layers<'a> {
                 let kept = holes.filter(|&h| !self.covered(self.topology.loops[h].group as usize));
                 Shape {
                     depth: self.depth[r as usize],
-                    color: self.color(r),
+                    paint: self.paint(r),
                     loops: self.outer[r as usize].into_iter().chain(kept).collect(),
                 }
             })
@@ -285,7 +341,7 @@ impl<'a> Layers<'a> {
                 };
                 trace.segments.extend(parts.flat_map(|c| c.segments));
                 let traces = out.entry(depth).or_default();
-                traces.entry(self.color(l.region)).or_default().push(trace);
+                traces.entry(self.paint(l.region)).or_default().push(trace);
             }
         }
         out
@@ -353,15 +409,7 @@ impl<'a> Layers<'a> {
 }
 
 /// Tratti sotto le giunture, per livello e colore.
-type Seams = BTreeMap<u32, BTreeMap<[u8; 4], Vec<Curve>>>;
-
-fn style([r, g, b, a]: [u8; 4]) -> String {
-    let mut out = format!("fill=\"#{r:02x}{g:02x}{b:02x}\"");
-    if a < 255 {
-        let _ = write!(out, " fill-opacity=\"{:.3}\"", f64::from(a) / 255.0);
-    }
-    out
-}
+type Seams = BTreeMap<u32, BTreeMap<Paint, Vec<Curve>>>;
 
 struct Format {
     digits: usize,
@@ -374,6 +422,31 @@ impl Format {
             digits: usize::from(precision),
             scale: 10f64.powi(i32::from(precision)),
         }
+    }
+
+    /// Coordinate dell'immagine, non della forma: così un tratto e la forma che lo
+    /// copre hanno la stessa sfumatura.
+    fn gradients(&self, out: &mut String, gradients: &[Option<Gradient>]) {
+        if gradients.iter().all(Option::is_none) {
+            return;
+        }
+        out.push_str("<defs>\n");
+        for (region, gradient) in gradients.iter().enumerate() {
+            let Some(Gradient {
+                ends: [a, b],
+                colors: [from, to],
+            }) = gradient
+            else {
+                continue;
+            };
+            let [x1, y1, x2, y2] = [a.x, a.y, b.x, b.y].map(|v| self.number(v));
+            let (from, to) = (hex(*from), hex(*to));
+            let _ = writeln!(
+                out,
+                "<linearGradient id=\"g{region}\" gradientUnits=\"userSpaceOnUse\" x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\"><stop stop-color=\"{from}\"/><stop offset=\"1\" stop-color=\"{to}\"/></linearGradient>"
+            );
+        }
+        out.push_str("</defs>\n");
     }
 
     fn round(&self, curve: &Curve) -> Curve {

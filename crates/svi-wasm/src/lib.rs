@@ -90,6 +90,16 @@ impl Settings {
     pub fn set_seal_seams(&mut self, value: bool) {
         self.0.seal_seams = value;
     }
+
+    #[wasm_bindgen(getter)]
+    pub fn gradients(&self) -> bool {
+        self.0.gradients
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_gradients(&mut self, value: bool) {
+        self.0.gradients = value;
+    }
 }
 
 /// Immagine decodificata, pronta per una o più conversioni.

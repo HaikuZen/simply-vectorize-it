@@ -21,6 +21,7 @@ Il riferimento è sempre l'SVG originale, mai l'ingresso degradato. JPEG non ha 
 
 - **ΔE**: CIEDE2000 tra riferimento e risultato, entrambi rasterizzati con anti-aliasing alla dimensione dell'ingresso. Con la trasparenza si misura su bianco e su nero. "Bordi" comprende i pixel entro un pixel da un salto di almeno 8/255; "piatte" tutti gli altri.
 - **SSIM**: sulla luminanza, finestra gaussiana 11×11 con σ 1,5.
+- **Gradini**: quota di coppie di pixel vicini, lontane dai bordi, in cui il risultato salta di almeno 1 in CIELAB oltre la pendenza del riferimento, stimata su quattro pixel per lato. Rivela le fasce dove il riferimento sfuma. Va letta insieme a ΔE: un solo colore piatto al posto di una sfumatura non ha gradini, ma è sbagliato.
 - **Contorni**: i disegni sono rasterizzati a 8 campioni per pixel senza anti-aliasing. Un contorno è un salto di almeno 8/255 tra campioni vicini. *Persi* misura dal riferimento al risultato, *spuri* dal risultato al riferimento. Tra parentesi la quota di contorno oltre 1 px.
 - **Nodi e tracciati**: contati sulla geometria normalizzata da usvg, con la stessa regola per tutti. Un cerchio vale 4 nodi, comunque sia scritto.
 - **Fessure**: area scoperta dove il riferimento è opaco, misurata a 4 campioni per pixel senza anti-aliasing. Rivela i buchi nella geometria.

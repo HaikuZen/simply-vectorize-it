@@ -51,6 +51,9 @@ struct Tuning {
     /// Omette i tratti che nascondono le giunzioni tra regioni affiancate.
     #[arg(long)]
     no_seal: bool,
+    /// Un colore solo per ogni forma, senza sfumature.
+    #[arg(long)]
+    no_gradients: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -93,6 +96,7 @@ fn convert(input: &Path, output: &Path, engine: EngineArg, tuning: &Tuning) -> R
                 precision: tuning.precision,
                 group_by_color: tuning.group_by_color,
                 seal_seams: !tuning.no_seal,
+                gradients: !tuning.no_gradients,
             };
             vectorize(&image, &options)?
         }

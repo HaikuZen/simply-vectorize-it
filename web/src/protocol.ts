@@ -10,6 +10,7 @@ export interface Settings {
   precision: number;
   groupByColor: boolean;
   sealSeams: boolean;
+  gradients: boolean;
 }
 
 export interface Opened {

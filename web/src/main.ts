@@ -193,11 +193,12 @@ async function convert(quiet = false): Promise<void> {
     download.href = url;
     download.download = svgName(fileName);
     download.removeAttribute("aria-disabled");
-    const { shapes, nodes, colors } = stats(svg);
+    const { shapes, nodes, colors, gradients } = stats(svg);
     element("result-info").textContent = fileSize(blob.size);
     if (quiet) return;
     say(
-      `${number(shapes)} forme, ${number(nodes)} nodi, ${number(colors)} colori. ` +
+      `${number(shapes)} forme, ${number(nodes)} nodi, ${number(colors)} colori` +
+        (gradients ? `, ${number(gradients)} sfumature. ` : ". ") +
         `Convertita in ${number(milliseconds / 1000, 2)} s.`,
     );
   } catch (error) {
@@ -229,6 +230,7 @@ function read(): Settings {
     precision: field("precision").valueAsNumber,
     groupByColor: field("groupByColor").checked,
     sealSeams: field("sealSeams").checked,
+    gradients: field("gradients").checked,
   };
 }
 
@@ -242,6 +244,7 @@ function fill(settings: Settings): void {
   field("precision").value = String(settings.precision);
   field("groupByColor").checked = settings.groupByColor;
   field("sealSeams").checked = settings.sealSeams;
+  field("gradients").checked = settings.gradients;
   describe();
 }
 

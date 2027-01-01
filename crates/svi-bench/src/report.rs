@@ -8,7 +8,7 @@ use crate::corpus::{SIZES, Variant};
 use crate::metrics::{contour, mean, percentile};
 use crate::run::{CaseResult, Quality};
 
-const HEADER: &str = "| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |\n| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |\n";
+const HEADER: &str = "| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |\n| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |\n";
 
 fn average<'a>(
     cases: impl Iterator<Item = &'a CaseResult>,
@@ -35,13 +35,14 @@ fn row(out: &mut String, label: &str, cases: &[&CaseResult]) {
     let avg = |f: fn(&Quality) -> Option<f64>| average(cases.iter().copied(), f);
     let _ = writeln!(
         out,
-        "| {label} | {} | {} | {} | {} | {} | {} | {}{} | {}{} | {} | {} | {} | {} |",
+        "| {label} | {} | {} | {} | {} | {} | {} | {} | {}{} | {}{} | {} | {} | {} | {} |",
         cases.iter().filter(|c| c.quality.is_some()).count(),
         number(avg(|q| Some(q.delta_e_mean)), 2),
         number(avg(|q| Some(q.delta_e_p95)), 2),
         number(avg(|q| q.delta_e_edge), 2),
         number(avg(|q| q.delta_e_flat), 2),
         number(avg(|q| q.ssim), 4),
+        number(avg(|q| q.banding.map(|v| v * 100.0)), 2),
         number(avg(|q| q.missing_mean), 3),
         percent(avg(|q| q.missing_share)),
         number(avg(|q| q.spurious_mean), 3),

@@ -4,7 +4,9 @@
 export interface Stats {
   shapes: number;
   nodes: number;
+  /** Colori delle forme che ne hanno uno solo. */
   colors: number;
+  gradients: number;
 }
 
 export function stats(svg: string): Stats {
@@ -24,7 +26,8 @@ export function stats(svg: string): Stats {
   }
   const fills = svg.matchAll(/ fill="(#[^"]+)"(?: fill-opacity="([^"]+)")?/g);
   const colors = new Set(Array.from(fills, ([, color, alpha]) => `${color}/${alpha ?? 1}`));
-  return { shapes, nodes, colors: colors.size };
+  const gradients = svg.match(/<linearGradient\b/g)?.length ?? 0;
+  return { shapes, nodes, colors: colors.size, gradients };
 }
 
 /** Nome del file scaricato: quello di partenza con estensione `.svg`. */
