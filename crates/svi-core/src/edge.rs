@@ -24,6 +24,8 @@ const NOISE_PURE: f32 = 3.0;
 const PURE: f32 = 0.03;
 /// Distanza massima di un colore dal segmento tra le due regioni.
 const RESIDUAL: f32 = 0.08;
+/// Contrasto minimo per fidarsi della copertura dei soli lati.
+const CLEAR: f32 = 0.05;
 /// Pixel esaminati per lato alla ricerca di un colore puro.
 const DEPTH: isize = 3;
 /// Colori dell'immagine provati come sfondo che traspare.
@@ -113,7 +115,7 @@ impl<'a> Edges<'a> {
             let model = self.model(run, left, right);
             crossings.extend(run.iter().map(|p| self.crossing(p[0], p[1], left, model)));
         }
-        if !is_smooth(&crossings) {
+        if !is_smooth(&crossings, contrast) {
             return Trace {
                 points: middles(),
                 noise: CRISP_NOISE,
@@ -365,8 +367,11 @@ fn strip(cell: impl Fn(isize) -> Option<(f64, bool, bool)>) -> Option<f64> {
 }
 
 /// Un confine è sfumato se quasi ogni gradino del reticolo ha accanto un pixel
-/// misto. Un lato allineato ai pixel non ne ha, ma non ha nemmeno gradini.
-fn is_smooth(crossings: &[Crossing]) -> bool {
+/// misto. Un lato allineato ai pixel non ne ha, ma non ha nemmeno gradini. Con
+/// pochi gradini decidono i lati: in un rettangolo i soli gradini sono gli
+/// angoli, dove la copertura si legge male. Serve però un contrasto che distingua
+/// la copertura dal rumore.
+fn is_smooth(crossings: &[Crossing], contrast: f32) -> bool {
     let (mut turns, mut mixed) = (0, 0);
     for pair in crossings.windows(2) {
         if pair[0].vertical != pair[1].vertical {
@@ -377,7 +382,8 @@ fn is_smooth(crossings: &[Crossing]) -> bool {
     if turns == 0 {
         return crossings.iter().any(|c| c.mixed);
     }
-    mixed * 5 >= turns * 3
+    let sides = crossings.iter().filter(|c| c.mixed).count();
+    mixed * 5 >= turns * 3 || contrast > CLEAR && sides * 2 > crossings.len()
 }
 
 /// Attenua le oscillazioni lasciate dal JPEG. Dopo ogni campione avvicinato ai

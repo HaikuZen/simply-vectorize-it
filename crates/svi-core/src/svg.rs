@@ -55,9 +55,11 @@ pub fn write(
         if depth != Some(group[0].depth) {
             depth = Some(group[0].depth);
             for ([r, g, b, _], traces) in seams.remove(&group[0].depth).unwrap_or_default() {
+                // Rimpicciolito con il disegno, il tratto non coprirebbe più
+                // l'intero pixel in cui i due bordi sfumano.
                 let _ = write!(
                     out,
-                    "<path fill=\"none\" stroke=\"#{r:02x}{g:02x}{b:02x}\"{width} d=\""
+                    "<path fill=\"none\" stroke=\"#{r:02x}{g:02x}{b:02x}\" vector-effect=\"non-scaling-stroke\"{width} d=\""
                 );
                 for curve in &traces {
                     let curve = format.round(curve);

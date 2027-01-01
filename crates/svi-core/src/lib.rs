@@ -333,18 +333,55 @@ mod tests {
         assert!(clear.contains("d=\"M60 30L60 90\"") || clear.contains("d=\"M60 90L60 30\""));
     }
 
-    /// Due metà affiancate, rossa e blu, su fondo bianco, a frazioni di pixel.
-    fn soft_halves() -> RgbaImage {
+    /// Due rettangoli affiancati, rosso e blu, su fondo bianco, a frazioni di
+    /// pixel: le tre ascisse e le due ordinate dei lati.
+    fn soft_pair([x0, x1, x2]: [f64; 3], [y0, y1]: [f64; 2]) -> RgbaImage {
         let cover = |p: u32, a: f64, b: f64| {
             (b.min(f64::from(p) + 1.0) - a.max(f64::from(p))).clamp(0.0, 1.0)
         };
         image(80, 60, |x, y| {
-            let row = cover(y, 8.6, 45.4);
-            let (red, blue) = (cover(x, 10.3, 40.6) * row, cover(x, 40.6, 71.8) * row);
+            let row = cover(y, y0, y1);
+            let (red, blue) = (cover(x, x0, x1) * row, cover(x, x1, x2) * row);
             let white = 1.0 - red - blue;
             let level = |v: f64| (255.0 * v).round() as u8;
             [level(red + white), level(white), level(blue + white), 255]
         })
+    }
+
+    #[test]
+    fn soft_touching_rectangles_are_accurate() {
+        let mut next = 7u32;
+        let mut random = |from: f64, size: f64| {
+            next = next.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            from + size * f64::from(next >> 16) / 65536.0
+        };
+        let (mut wrong, mut total) = (0, 0);
+        for _ in 0..200 {
+            let x0 = random(5.0, 3.0);
+            let x1 = x0 + random(6.0, 30.0);
+            let x2 = x1 + random(6.0, 28.0);
+            let (y0, y1) = (random(5.0, 3.0), random(20.0, 30.0));
+            let picture = soft_pair([x0, x1, x2], [y0, y1]);
+            let svg = vectorize(&picture, &Options::default()).unwrap();
+            for (color, left, right) in [("#ff0000", x0, x1), ("#0000ff", x1, x2)] {
+                let start = format!("<path fill=\"{color}\" d=\"");
+                let line = svg.lines().find_map(|l| l.strip_prefix(&start));
+                let path = line.expect(&svg).trim_end_matches("Z\"/>");
+                let near = |v: f64, a: f64, b: f64| (v - a).abs().min((v - b).abs()) < 0.15;
+                let good = path[1..].split('L').all(|p| {
+                    let p: Vec<f64> = p.split(' ').filter_map(|v| v.parse().ok()).collect();
+                    p.len() == 2 && near(p[0], left, right) && near(p[1], y0, y1)
+                });
+                total += 1;
+                wrong += usize::from(!good);
+            }
+        }
+        // Ne sfugge qualcuno con un lato quasi allineato ai pixel.
+        assert!(wrong * 40 <= total, "{wrong} sbagliati su {total}");
+    }
+
+    fn soft_halves() -> RgbaImage {
+        soft_pair([10.3, 40.6, 71.8], [8.6, 45.4])
     }
 
     /// Regione di `soft_halves` che contiene un pixel, con il suo colore.

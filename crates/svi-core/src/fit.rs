@@ -474,7 +474,86 @@ fn fit_chain(chain: &Chain, samples: &Samples, ends: Option<[Point; 2]>) -> Curv
             curve.segments.push(Segment::Line(to.leave));
         }
     }
+    straighten(&mut curve);
+    if samples.skip > 0 {
+        sharpen(&mut curve, samples.closed);
+    }
     curve
+}
+
+/// Scarto dalla corda sotto il quale una curva è una retta, in pixel.
+const FLAT: f64 = 0.05;
+/// Smusso massimo di un angolo sfumato, distanza massima del vertice vero e
+/// lunghezza minima dei due lati, in pixel.
+const MAX_CUT: f64 = 2.0;
+const MAX_TIP: f64 = 1.6;
+const MIN_SIDE: f64 = 4.0;
+
+/// Scrive come rette le curve che non se ne distinguono.
+fn straighten(curve: &mut Curve) {
+    let mut from = curve.start;
+    for segment in &mut curve.segments {
+        let to = segment.end();
+        if let (Segment::Cubic(a, b, _), Some(along)) = (*segment, (to - from).unit()) {
+            let length = (to - from).length();
+            let near = |p: Point| (p - from).cross(along).abs() <= FLAT;
+            let (s, t) = ((a - from).dot(along), (b - from).dot(along));
+            if near(a) && near(b) && 0.0 <= s && s <= t && t <= length {
+                *segment = Segment::Line(to);
+            }
+        }
+        from = to;
+    }
+}
+
+/// Un angolo sfumato perde i pixel della punta e sembra smussato: due lati
+/// lunghi separati da un tratto minuscolo si prolungano fino a incontrarsi.
+fn sharpen(curve: &mut Curve, closed: bool) {
+    let mut i = 0;
+    while i < curve.segments.len() {
+        let n = curve.segments.len();
+        if n < 4 || (!closed && (i == 0 || i + 1 == n)) {
+            i += 1;
+            continue;
+        }
+        let end = |k: usize| curve.segments[k % n].end();
+        let line = |k: usize| matches!(curve.segments[k % n], Segment::Line(_));
+        let before = if i >= 2 || closed {
+            end(i + n - 2)
+        } else {
+            curve.start
+        };
+        let (a, b, after) = (end(i + n - 1), end(i), end(i + 1));
+        let vertex = || {
+            if !(line(i + n - 1) && line(i) && line(i + 1)) || (b - a).length() > MAX_CUT {
+                return None;
+            }
+            let arm = |from: Point, to: Point| {
+                let direction = (to - from)
+                    .unit()
+                    .filter(|_| (to - from).length() >= MIN_SIDE)?;
+                Some(Line {
+                    origin: from,
+                    direction,
+                    error: 0.0,
+                })
+            };
+            let (first, second) = (arm(before, a)?, arm(b, after)?);
+            let vertex = intersect(&first, &second)?;
+            let ahead = (vertex - a).dot(first.direction) >= 0.0
+                && (b - vertex).dot(second.direction) >= 0.0;
+            (ahead && (vertex - a).length().max((vertex - b).length()) <= MAX_TIP).then_some(vertex)
+        };
+        let Some(vertex) = vertex() else {
+            i += 1;
+            continue;
+        };
+        curve.segments[(i + n - 1) % n] = Segment::Line(vertex);
+        curve.segments.remove(i);
+        if closed {
+            curve.start = curve.segments[curve.segments.len() - 1].end();
+        }
+    }
 }
 
 /// Punto in cui un tratto può finire e cominciarne un altro.
