@@ -36,6 +36,8 @@ let image: Size | undefined;
 let view: View = { scale: 1, x: 0, y: 0 };
 /** L'inquadratura segue le dimensioni della finestra finché non la si cambia. */
 let fitted = true;
+/** Da telefono si vede un riquadro alla volta: di solito il risultato. */
+let original = false;
 let defaults: Settings | undefined;
 let fileName = "";
 let svgUrl = "";
@@ -83,7 +85,10 @@ const editor = new Editor({
   },
   selected(veil) {
     for (const old of result.querySelectorAll(".veil")) old.remove();
-    if (veil) result.append(veil);
+    if (veil) {
+      result.append(veil);
+      original = false;
+    }
     place();
   },
 });
@@ -134,6 +139,8 @@ function show(opened: Opened, name: string): void {
   element("empty").hidden = true;
   element("workspace").hidden = false;
   fitted = true;
+  original = false;
+  element("panes").style.setProperty("--ratio", String(height / width));
   place();
 }
 
@@ -299,10 +306,18 @@ form.addEventListener("submit", (event) => event.preventDefault());
 
 // Inquadratura ---------------------------------------------------------------
 
-const paneSize = (): Size => ({ width: source.clientWidth, height: source.clientHeight });
+function paneSize(): Size {
+  // Da telefono uno dei due è nascosto.
+  const { clientWidth: width, clientHeight: height } = source.clientWidth ? source : result;
+  return { width, height };
+}
 
 function place(): void {
   if (!image) return;
+  // Finché non c'è un risultato si vede l'immagine aperta.
+  const first = original || !svgUrl;
+  element("panes").classList.toggle("original", first);
+  element("original").setAttribute("aria-pressed", String(first));
   if (fitted) view = fit(paneSize(), image);
   for (const child of panes.flatMap((pane) => [...pane.children] as HTMLElement[])) {
     child.style.width = `${image.width * view.scale}px`;
@@ -339,7 +354,12 @@ element("zoom-fit").addEventListener("click", refit);
 element("zoom-actual").addEventListener("click", () =>
   change((pane, image) => center(pane, image, 1)),
 );
-new ResizeObserver(place).observe(source);
+element("original").addEventListener("click", () => {
+  original = !original;
+  place();
+});
+const observer = new ResizeObserver(place);
+for (const pane of panes) observer.observe(pane);
 
 for (const pane of panes) {
   /** Dita o puntatori premuti, con la posizione nel riquadro. */
@@ -350,8 +370,10 @@ for (const pane of panes) {
   };
   /** Punto premuto, finché può essere un tocco e non un trascinamento. */
   let tap: { x: number; y: number } | undefined;
-  const pick = ({ x, y }: { x: number; y: number }) =>
-    editor.pick((x - view.x) / view.scale, (y - view.y) / view.scale);
+  const pick = ({ x, y }: { x: number; y: number }, finger = false) => {
+    const { scale } = view;
+    editor.pick({ x: (x - view.x) / scale, y: (y - view.y) / scale, scale, finger });
+  };
   const middle = () => {
     const [a, b = a] = [...pointers.values()];
     if (!a || !b) return { x: 0, y: 0, spread: 0 };
@@ -379,7 +401,9 @@ for (const pane of panes) {
   });
   for (const end of ["pointerup", "pointercancel"] as const) {
     pane.addEventListener(end, (event) => {
-      if (pointers.delete(event.pointerId) && tap && end === "pointerup") pick(tap);
+      if (pointers.delete(event.pointerId) && tap && end === "pointerup") {
+        pick(tap, event.pointerType === "touch");
+      }
       tap = undefined;
     });
   }

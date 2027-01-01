@@ -235,6 +235,10 @@ figcaption span {
   touch-action: none;
 }
 
+#original {
+  display: none;
+}
+
 /* Da telefono i riquadri coprono quasi tutto lo schermo. */
 .pane.fitted {
   touch-action: pan-y;
@@ -509,14 +513,55 @@ progress {
   }
 }
 
-/* Da telefono i riquadri affiancati sarebbero troppo stretti. */
+/* Da telefono i riquadri affiancati sarebbero troppo stretti: se ne vede uno. */
 @media (max-width: 560px) {
+  .stage {
+    padding: 10px 12px 12px;
+  }
+
   .panes {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .panes.original figure:last-child,
+  .panes:not(.original) figure:first-child {
+    display: none;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .toolbar output {
+    min-width: 3em;
+  }
+
+  .toolbar button {
+    padding: 0 8px;
+  }
+
+  #original {
+    display: inline-flex;
+    margin-left: auto;
+  }
+
+  /* Alto quanto l'immagine, ma deve restare posto per scorrere la pagina. */
   .pane {
-    height: 34dvh;
+    height: clamp(34dvh, calc((100vw - 24px) * var(--ratio, 1)), 56dvh);
+  }
+
+  /* Vicino all'immagine, senza scorrere i colori. */
+  .selection {
+    order: 1;
+  }
+
+  .swatches {
+    order: 2;
+  }
+
+  #discard {
+    order: 3;
   }
 
   .actions {
