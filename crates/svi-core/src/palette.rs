@@ -45,7 +45,7 @@ pub fn build(pixels: &[[u8; 4]], colors: Option<u16>, same: f32) -> Indexed {
     let mut leaders = loop {
         match find_leaders(&entries, &order, threshold) {
             Some(leaders) => break leaders,
-            None => threshold *= 1.3,
+            None => threshold *= 1.1,
         }
     };
     if let Some(colors) = colors {
@@ -81,8 +81,28 @@ pub fn build(pixels: &[[u8; 4]], colors: Option<u16>, same: f32) -> Indexed {
 /// bordi conservano il colore di partenza: se uno domina lo si usa così com'è,
 /// altrimenti si prende la media. `solid` esclude i pixel di bordo.
 pub fn repaint(indexed: &mut Indexed, raw: &[[u8; 4]], solid: impl Fn(usize) -> bool) {
-    let mut members: Vec<(u16, u32)> = indexed
-        .pixels
+    typical(&indexed.pixels, raw, solid, |i, c| {
+        indexed.palette[usize::from(i)] = c
+    });
+}
+
+/// Sostituisce a ogni pixel il colore tipico della sua regione. Una regione
+/// fatta solo di pixel di bordo usa quelli.
+pub fn flatten(labels: &[u32], raw: &[[u8; 4]], solid: impl Fn(usize) -> bool) -> Vec<[u8; 4]> {
+    let count = labels.iter().max().map_or(0, |&l| l as usize + 1);
+    let mut colors = vec![[0; 4]; count];
+    typical(labels, raw, |_| true, |i, c| colors[i as usize] = c);
+    typical(labels, raw, solid, |i, c| colors[i as usize] = c);
+    labels.iter().map(|&l| colors[l as usize]).collect()
+}
+
+fn typical<T: Ord + Copy>(
+    labels: &[T],
+    raw: &[[u8; 4]],
+    solid: impl Fn(usize) -> bool,
+    mut set: impl FnMut(T, [u8; 4]),
+) {
+    let mut members: Vec<(T, u32)> = labels
         .iter()
         .zip(raw)
         .enumerate()
@@ -99,11 +119,12 @@ pub fn repaint(indexed: &mut Indexed, raw: &[[u8; 4]], solid: impl Fn(usize) -> 
             }
         }
         let total = group.len() as u64;
-        indexed.palette[usize::from(group[0].0)] = if mode.0 as u64 * DOMINANT >= total {
+        let color = if mode.0 as u64 * DOMINANT >= total {
             mode.1.to_be_bytes()
         } else {
             sum.map(|s| ((s + total / 2) / total) as u8)
         };
+        set(group[0].0, color);
     }
 }
 

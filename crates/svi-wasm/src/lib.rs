@@ -40,6 +40,17 @@ impl Settings {
         self.0.min_area = value;
     }
 
+    /// Da 0 a 100; `undefined` lo sceglie dall'immagine.
+    #[wasm_bindgen(getter)]
+    pub fn detail(&self) -> Option<u8> {
+        self.0.detail
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_detail(&mut self, value: Option<u8>) {
+        self.0.detail = value;
+    }
+
     #[wasm_bindgen(getter)]
     pub fn tolerance(&self) -> f64 {
         self.0.tolerance
@@ -116,7 +127,7 @@ impl Picture {
         self.0.pixels().to_vec()
     }
 
-    /// Divide in regioni; dei parametri usa numero di colori e area minima.
+    /// Divide in regioni; dei parametri usa colori, area minima e dettaglio.
     pub fn segment(&self, settings: &Settings) -> Result<Parts, JsError> {
         Segmentation::new(&self.0, &settings.0)
             .map(Parts)
@@ -143,6 +154,11 @@ impl Parts {
     /// Colori RGBA, quattro byte ciascuno.
     pub fn palette(&self) -> Vec<u8> {
         self.0.palette().as_flattened().to_vec()
+    }
+
+    /// Dettaglio usato; `undefined` se per questa immagine non ha effetto.
+    pub fn detail(&self) -> Option<u8> {
+        self.0.detail()
     }
 
     /// Disegna l'SVG. `palette` è la palette modificata, `regions` e `colors`

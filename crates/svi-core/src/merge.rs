@@ -27,7 +27,8 @@ fn key(cost: f64) -> u64 {
     (cost * 1e12).min(1e18) as u64
 }
 
-pub fn merge(regions: &Regions, indexed: &mut Indexed, colors: &[[u8; 4]], limit: f64) {
+/// Restituisce, per ogni pixel, la regione in cui è finito.
+pub fn merge(regions: &Regions, indexed: &mut Indexed, colors: &[[u8; 4]], limit: f64) -> Vec<u32> {
     let mut nodes: Vec<Node> = (0..regions.areas.len())
         .map(|i| Node {
             parent: i as u32,
@@ -119,10 +120,16 @@ pub fn merge(regions: &Regions, indexed: &mut Indexed, colors: &[[u8; 4]], limit
             }
         }
     }
-    for (pixel, &label) in indexed.pixels.iter_mut().zip(labels) {
-        let root = find(&mut nodes, label);
-        *pixel = nodes[root as usize].color.1;
-    }
+    indexed
+        .pixels
+        .iter_mut()
+        .zip(labels)
+        .map(|(pixel, &label)| {
+            let root = find(&mut nodes, label);
+            *pixel = nodes[root as usize].color.1;
+            root
+        })
+        .collect()
 }
 
 /// Ogni regione costa quanto questa lunghezza di confine, anche se è minuscola:

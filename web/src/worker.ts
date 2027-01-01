@@ -32,6 +32,7 @@ function open(file: ArrayBuffer): Opened {
   const defaults: Settings = {
     colors: settings.colors ?? null,
     minArea: settings.minArea,
+    detail: settings.detail ?? null,
     tolerance: settings.tolerance,
     precision: settings.precision,
     groupByColor: settings.groupByColor,
@@ -48,12 +49,13 @@ function convert(wanted: Settings, edits: Edits): Converted {
   try {
     settings.colors = wanted.colors ?? undefined;
     settings.minArea = wanted.minArea;
+    settings.detail = wanted.detail ?? undefined;
     settings.tolerance = wanted.tolerance;
     settings.precision = wanted.precision;
     settings.groupByColor = wanted.groupByColor;
     settings.sealSeams = wanted.sealSeams;
     const start = performance.now();
-    const key = `${wanted.colors}/${wanted.minArea}`;
+    const key = `${wanted.colors}/${wanted.minArea}/${wanted.detail}`;
     const fresh = !parts || key !== partsKey;
     if (!parts || fresh) {
       forgetParts();
@@ -73,7 +75,7 @@ function convert(wanted: Settings, edits: Edits): Converted {
     const sent = fresh
       ? ({ labels: parts.labels(), colors: parts.colors(), palette: parts.palette() } as SentParts)
       : undefined;
-    return { svg, milliseconds, parts: sent, groups };
+    return { svg, milliseconds, detail: parts.detail() ?? null, parts: sent, groups };
   } finally {
     settings.free();
   }

@@ -4,6 +4,8 @@ export interface Settings {
   /** `null` lo stima dall'immagine. */
   colors: number | null;
   minArea: number;
+  /** Da 0 a 100; `null` lo sceglie dall'immagine. */
+  detail: number | null;
   tolerance: number;
   precision: number;
   groupByColor: boolean;
@@ -38,6 +40,8 @@ export interface Edits {
 export interface Converted {
   svg: string;
   milliseconds: number;
+  /** Dettaglio usato; `null` se per questa immagine non ha effetto. */
+  detail: number | null;
   /** Presente quando la segmentazione è stata ricalcolata. */
   parts: Parts | undefined;
   /** Per ogni regione, quella disegnata a cui appartiene dopo le modifiche. */

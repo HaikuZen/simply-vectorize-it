@@ -6,9 +6,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::color::{distance_sq, even_darks, perceptual};
 use crate::mixture::{Blend, blend, unblend};
+use crate::palette::Indexed;
 use crate::regions::{self, Regions};
 use crate::topology;
+use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL};
 use crate::{Error, Options, RgbaImage, denoise, edge, fit, merge, mixture, palette, svg};
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
@@ -17,6 +20,7 @@ pub struct Segmentation {
     pixels: Vec<Blend>,
     /// Ampiezza degli artefatti JPEG.
     noise: f32,
+    detail: Option<u8>,
     palette: Vec<[u8; 4]>,
     regions: Regions,
 }
@@ -33,6 +37,85 @@ pub struct Edits {
     pub regions: Vec<(u32, u16)>,
 }
 
+/// Immagine con artefatti JPEG o trame, già ripulita.
+struct Noisy<'a> {
+    raw: &'a [[u8; 4]],
+    resolved: Vec<[u8; 4]>,
+    /// Pixel da cui ognuno prende il colore: se stesso, lontano dai bordi.
+    source: Vec<u32>,
+    width: usize,
+    height: usize,
+    noise: f32,
+    options: &'a Options,
+}
+
+type Divided = (Indexed, Regions, Option<u8>);
+
+impl Noisy<'_> {
+    /// Con il dettaglio richiesto o, se manca, con quello adatto all'immagine.
+    fn divide_best(&self) -> Result<Divided, Error> {
+        if let Some(detail) = self.options.detail {
+            return self.divide(detail);
+        }
+        let flat = self.divide(0)?;
+        if self.raw.len() < MIN_PAINTED || self.misfit(&flat.0) < PAINTED {
+            return Ok(flat);
+        }
+        // Se il dettaglio la rende troppo complessa, resta quella piatta.
+        Ok(self.divide(PAINTED_DETAIL).unwrap_or(flat))
+    }
+
+    fn divide(&self, detail: u8) -> Result<Divided, Error> {
+        let (width, height, options) = (self.width, self.height, self.options);
+        let solid = |i: usize| self.source[i] == i as u32;
+        let segment = |indexed: &mut _| regions::segment(indexed, width, height, options.min_area);
+        let scale = 1.0 - (1.0 - DETAILED) * f32::from(detail) / 100.0;
+        let same = (self.noise * NOISY_COLOR).max(MIN_NOISY_COLOR) * scale;
+        let limit = (self.noise * NOISY_MERGE).max(MIN_NOISY_MERGE) * scale;
+
+        let mut indexed = palette::build(&self.resolved, options.colors, same);
+        let regions = segment(&mut indexed);
+        if regions.areas.len() > 4 * MAX_REGIONS {
+            return Err(Error::TooComplex);
+        }
+        let limit = f64::from(limit.powi(2));
+        let merged = merge::merge(&regions, &mut indexed, &self.resolved, limit);
+        if detail > 0 {
+            let own = palette::flatten(&merged, self.raw, solid);
+            let same = self.noise.max(MIN_DETAILED_COLOR);
+            indexed = palette::build(&own, options.colors, same);
+        }
+        let regions = segment(&mut indexed);
+        if regions.areas.len() - 1 > MAX_REGIONS {
+            return Err(Error::TooComplex);
+        }
+        palette::repaint(&mut indexed, self.raw, solid);
+        Ok((indexed, regions, Some(detail)))
+    }
+
+    /// Scarto mediano tra i pixel, lontano dai bordi, e il loro colore piatto.
+    fn misfit(&self, indexed: &Indexed) -> f32 {
+        let even = |c: [u8; 4]| even_darks(perceptual(c));
+        let palette: Vec<_> = indexed.palette.iter().map(|&c| even(c)).collect();
+        let mut gaps: Vec<f32> = (0..self.raw.len())
+            .step_by(self.raw.len().div_ceil(MAX_SAMPLES))
+            .filter(|&i| self.source[i] == i as u32)
+            .map(|i| {
+                let flat = &palette[usize::from(indexed.pixels[i])];
+                distance_sq(&even(self.resolved[i]), flat)
+            })
+            .collect();
+        if gaps.is_empty() {
+            return 0.0;
+        }
+        let middle = gaps.len() / 2;
+        gaps.select_nth_unstable_by(middle, f32::total_cmp).1.sqrt()
+    }
+}
+
+/// Pixel esaminati per distinguere un'immagine dipinta dalla grafica piatta.
+const MAX_SAMPLES: usize = 1 << 16;
+
 /// Risultato di [`Segmentation::draw`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drawing {
@@ -42,36 +125,35 @@ pub struct Drawing {
 }
 
 impl Segmentation {
-    /// Usa, dei parametri, il numero di colori e l'area minima.
+    /// Usa, dei parametri, numero di colori, area minima e dettaglio.
     pub fn new(image: &RgbaImage, options: &Options) -> Result<Self, Error> {
         options.check()?;
         let (width, height) = (image.width as usize, image.height as usize);
         let raw = image.pixels.as_chunks::<4>().0;
         let mut pixels: Vec<Blend> = raw.iter().map(|&p| blend(p)).collect();
         let noise = denoise::estimate(&pixels, width, height);
-        let mut indexed;
-        let mut regions;
+        let (indexed, regions, detail);
         if noise > 0.0 {
             pixels = denoise::smooth(pixels, width, height, noise);
             let source = denoise::climb(&pixels, width, height, noise);
-            let resolved: Vec<[u8; 4]> = source
-                .iter()
-                .map(|&i| unblend(&pixels[i as usize]))
-                .collect();
-            let same = (noise * NOISY_COLOR).max(MIN_NOISY_COLOR);
-            indexed = palette::build(&resolved, options.colors, same);
-            regions = regions::segment(&mut indexed, width, height, options.min_area);
-            if regions.areas.len() > 4 * MAX_REGIONS {
-                return Err(Error::TooComplex);
-            }
-            let limit = (noise * NOISY_MERGE).max(MIN_NOISY_MERGE).powi(2);
-            merge::merge(&regions, &mut indexed, &resolved, f64::from(limit));
-            regions = regions::segment(&mut indexed, width, height, options.min_area);
-            palette::repaint(&mut indexed, raw, |i| source[i] == i as u32);
+            let noisy = Noisy {
+                raw,
+                resolved: source
+                    .iter()
+                    .map(|&i| unblend(&pixels[i as usize]))
+                    .collect(),
+                source,
+                width,
+                height,
+                noise,
+                options,
+            };
+            (indexed, regions, detail) = noisy.divide_best()?;
         } else {
             let resolved = mixture::resolve(image);
-            indexed = palette::build(&resolved, options.colors, palette::SAME_COLOR);
-            regions = regions::segment(&mut indexed, width, height, options.min_area);
+            let mut flat = palette::build(&resolved, options.colors, palette::SAME_COLOR);
+            regions = regions::segment(&mut flat, width, height, options.min_area);
+            (indexed, detail) = (flat, None);
         }
         if regions.areas.len() - 1 > MAX_REGIONS {
             return Err(Error::TooComplex);
@@ -79,9 +161,16 @@ impl Segmentation {
         Ok(Self {
             pixels,
             noise,
+            detail,
             palette: indexed.palette,
             regions,
         })
+    }
+
+    /// Dettaglio usato. `None` se l'immagine non ha artefatti né trame: lì il
+    /// parametro non ha effetto.
+    pub fn detail(&self) -> Option<u8> {
+        self.detail
     }
 
     /// Regione di ogni pixel, riga per riga. Le regioni si contano da 1.
@@ -99,7 +188,7 @@ impl Segmentation {
         &self.palette
     }
 
-    /// Disegna l'SVG. Dei parametri ignora numero di colori e area minima. A
+    /// Disegna l'SVG. Dei parametri ignora quelli usati per dividere. A
     /// parità di ingresso il risultato è identico.
     pub fn draw(&self, edits: &Edits, options: &Options) -> Result<Drawing, Error> {
         options.check()?;
@@ -163,5 +252,50 @@ impl Segmentation {
             *color = same[usize::from(*color)];
         }
         Ok(colors)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Limits;
+
+    /// Immagine grigia quadrata con una grana ripetibile.
+    fn grainy(level: impl Fn(u32, u32) -> f64) -> RgbaImage {
+        let mut seed = 7u32;
+        let data = (0..200 * 200)
+            .flat_map(|i| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let grain = f64::from((seed >> 16) % 9) - 4.0;
+                let v = (level(i % 200, i / 200) + grain).round() as u8;
+                [v, v, v, 255]
+            })
+            .collect();
+        RgbaImage::new(200, 200, data, &Limits::default()).unwrap()
+    }
+
+    fn divided(image: &RgbaImage, detail: Option<u8>) -> Segmentation {
+        let options = Options {
+            detail,
+            ..Options::default()
+        };
+        Segmentation::new(image, &options).unwrap()
+    }
+
+    #[test]
+    fn detail_suits_the_image() {
+        let waves = |x: u32, y: u32| (f64::from(x) / 23.0).sin() * (f64::from(y) / 31.0).cos();
+        // Senza contorni netti la grana non si può stimare.
+        let painted = grainy(|x, y| match x % 40 {
+            0..5 => 8.0,
+            _ => 120.0 + 90.0 * waves(x, y),
+        });
+        let flat = grainy(|x, y| if waves(x, y) > 0.0 { 200.0 } else { 40.0 });
+        assert_eq!(divided(&painted, None).detail(), Some(PAINTED_DETAIL));
+        assert_eq!(divided(&flat, None).detail(), Some(0));
+        assert_eq!(divided(&flat, None).palette().len(), 2);
+
+        let colors = |d| divided(&painted, Some(d)).palette().len();
+        assert!(colors(0) < colors(30) && colors(30) <= colors(100));
     }
 }

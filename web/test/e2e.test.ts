@@ -194,6 +194,39 @@ test("i parametri cambiano il risultato e si ripristinano", async () => {
   clean();
 });
 
+test("il dettaglio si sceglie da solo e si può cambiare", async () => {
+  await open("bandiera.bmp", flag);
+  await converted();
+  assert.match(await text("#detail-note"), /Senza effetto/);
+
+  // Sfumature, trama e contorni scuri: un'immagine dipinta.
+  let grain = 7;
+  const painted = bmp(200, 200, (x, y) => {
+    grain = (Math.imul(grain, 1103515245) + 12345) >>> 0;
+    const tone = x % 40 < 5 ? 8 : 120 + 90 * Math.sin(x / 23) * Math.cos(y / 31);
+    const level = tone + ((grain >>> 16) % 9) - 4;
+    return Math.round(level) * 0x10101;
+  });
+  await open("dipinto.bmp", painted);
+  await page.waitForSelector('#download[download="dipinto.svg"]');
+  await page.waitForFunction(
+    () => document.querySelector("output[for=detail]")!.textContent === "auto: 70",
+  );
+  const colors = async () => Number(/(\d+) colori/.exec(await text("#status"))![1]);
+  const rich = await colors();
+  await page.uncheck("[name=autoDetail]");
+  assert.equal(await page.inputValue("[name=detail]"), "70");
+  const before = await text("#status");
+  await page.locator("[name=detail]").fill("0");
+  await page.waitForFunction(
+    (before) => /Convertita/.test(document.getElementById("status")!.textContent!) &&
+      document.getElementById("status")!.textContent !== before,
+    before,
+  );
+  assert.ok((await colors()) < rich);
+  clean();
+});
+
 test("zoom e spostamento valgono per entrambi i riquadri", async () => {
   await open("bandiera.bmp", flag);
   await converted();

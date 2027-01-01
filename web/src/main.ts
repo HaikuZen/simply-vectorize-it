@@ -166,7 +166,7 @@ async function convert(quiet = false): Promise<void> {
       "Conversione in corso…",
       converter.convert(read(), edits),
     );
-    const { svg, milliseconds } = converted;
+    const { svg, milliseconds, detail } = converted;
     const blob = new Blob([svg], { type: "image/svg+xml" });
     const url = URL.createObjectURL(blob);
     const next = new Image();
@@ -183,6 +183,11 @@ async function convert(quiet = false): Promise<void> {
     svgUrl = url;
     result.replaceChildren(next);
     editor.update(converted, edits);
+    // Togliendo l'automatico si parte dal valore che aveva scelto.
+    if (field("autoDetail").checked) field("detail").value = String(detail ?? 0);
+    element("detail-note").textContent =
+      detail === null ? DETAIL_UNUSED : "Basso per loghi e scritte, alto per volti e illustrazioni.";
+    describe();
     place();
     if (old) URL.revokeObjectURL(old);
     download.href = url;
@@ -219,6 +224,7 @@ function read(): Settings {
   return {
     colors: field("auto").checked ? null : field("colors").valueAsNumber,
     minArea: field("minArea").valueAsNumber,
+    detail: field("autoDetail").checked ? null : field("detail").valueAsNumber,
     tolerance: field("tolerance").valueAsNumber,
     precision: field("precision").valueAsNumber,
     groupByColor: field("groupByColor").checked,
@@ -230,6 +236,8 @@ function fill(settings: Settings): void {
   field("auto").checked = settings.colors === null;
   if (settings.colors !== null) field("colors").value = String(settings.colors);
   field("minArea").value = String(settings.minArea);
+  field("autoDetail").checked = settings.detail === null;
+  if (settings.detail !== null) field("detail").value = String(settings.detail);
   field("tolerance").value = String(settings.tolerance);
   field("precision").value = String(settings.precision);
   field("groupByColor").checked = settings.groupByColor;
@@ -243,19 +251,30 @@ function describe(): void {
   field("auto").disabled = locked;
   field("minArea").disabled = locked;
   field("colors").disabled = locked || field("auto").checked;
+  field("autoDetail").disabled = locked;
+  field("detail").disabled = locked || field("autoDetail").checked;
   element("locked").hidden = !locked;
   for (const slider of form.querySelectorAll<HTMLInputElement>("input[type=range]")) {
     const unit = slider.name === "minArea" || slider.name === "tolerance" ? " px" : "";
-    const auto = slider.name === "colors" && field("auto").checked;
-    const text = auto ? "auto" : number(slider.valueAsNumber, 1) + unit;
+    const auto =
+      (slider.name === "colors" && field("auto").checked) ||
+      (slider.name === "detail" && field("autoDetail").checked);
+    const chosen = slider.name === "detail" && result.childElementCount > 0;
+    const text = auto
+      ? chosen
+        ? `auto: ${slider.value}`
+        : "auto"
+      : number(slider.valueAsNumber, 1) + unit;
     slider.setAttribute("aria-valuetext", text);
     const output = slider.parentElement?.querySelector("output");
     if (output) output.textContent = text;
   }
 }
 
+const DETAIL_UNUSED = "Senza effetto qui: l’immagine non ha artefatti JPEG né trame.";
+
 /** Parametri che cambiano la segmentazione, e non solo il disegno. */
-const SEGMENTING = ["auto", "colors", "minArea"];
+const SEGMENTING = ["auto", "colors", "minArea", "autoDetail", "detail"];
 
 form.addEventListener("input", ({ target }) => {
   if (image && SEGMENTING.includes((target as HTMLInputElement).name)) editor.reset(image);
@@ -267,9 +286,9 @@ form.addEventListener("input", ({ target }) => {
 form.addEventListener("reset", (event) => {
   event.preventDefault();
   if (!defaults) return;
-  const { colors, minArea } = editor.edited ? read() : defaults;
+  const { colors, minArea, detail } = editor.edited ? read() : defaults;
   if (image && !editor.edited) editor.reset(image);
-  fill({ ...defaults, colors, minArea });
+  fill({ ...defaults, colors, minArea, detail });
   clearTimeout(timer);
   void convert();
 });

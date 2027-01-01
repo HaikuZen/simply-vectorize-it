@@ -89,7 +89,7 @@ npm ci
 npm run dev
 ```
 
-Dopo la conversione si può toccare una forma, o un colore nel pannello, per unirla a un'altra, cambiare il colore o renderlo trasparente, con annulla e ripeti. I contorni che restano non si spostano. Numero di colori e area minima ridividono l'immagine, quindi si bloccano finché ci sono modifiche; le modifiche non si salvano tra una visita e l'altra.
+Dopo la conversione si può toccare una forma, o un colore nel pannello, per unirla a un'altra, cambiare il colore o renderlo trasparente, con annulla e ripeti. I contorni che restano non si spostano. Numero di colori, area minima e dettaglio ridividono l'immagine, quindi si bloccano finché ci sono modifiche; le modifiche non si salvano tra una visita e l'altra.
 
 `npm run build` produce in `web/dist/` un sito statico, con le note di licenza delle librerie incluse. A ogni aggiornamento di `main` la CI lo pubblica su <https://haikuzen.github.io/simply-vectorize-it/>, se tutti i controlli passano.
 
@@ -100,7 +100,7 @@ cargo run --release -p svi-cli -- convert logo.png logo.svg
 cargo run --release -p svi-bench -- run
 ```
 
-Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Restano due limiti: le sfumature diventano bande di colore, e in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
+Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Nelle illustrazioni e nelle fotografie `--detail`, da 0 a 100, regola il compromesso: valori bassi danno lettere pulite e pochi nodi, valori alti volti e colori più fedeli; se manca dipende dall'immagine. Restano due limiti: le sfumature diventano bande di colore, e in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
 
 Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
 

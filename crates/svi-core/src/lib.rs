@@ -36,6 +36,19 @@ const NOISY_COLOR: f32 = 4.0;
 const MIN_NOISY_COLOR: f32 = 0.035;
 const NOISY_MERGE: f32 = 6.0;
 const MIN_NOISY_MERGE: f32 = 0.03;
+/// Parte di queste soglie che resta con il dettaglio massimo.
+const DETAILED: f32 = 0.3;
+/// Con un po' di dettaglio ogni regione ha il proprio colore: distanza minima
+/// tra due colori della palette, che non scende sotto il rumore.
+const MIN_DETAILED_COLOR: f32 = 0.02;
+/// Se la metà dei pixel si scosta più di così dal colore piatto che li
+/// rappresenta, l'immagine è dipinta o fotografica e non grafica piatta.
+const PAINTED: f32 = 0.013;
+/// Con meno pixel di così quasi tutti sono vicini a un bordo, e lo scarto non
+/// distingue un dipinto da scritte molto compresse.
+const MIN_PAINTED: usize = 10_000;
+/// Dettaglio scelto per le immagini dipinte.
+const PAINTED_DETAIL: u8 = 70;
 
 /// Parametri della conversione.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +57,10 @@ pub struct Options {
     pub colors: Option<u16>,
     /// Le regioni con meno pixel di così si fondono con una vicina.
     pub min_area: u32,
+    /// Con artefatti JPEG o trame: quanti passaggi di tono conservare, da 0 a
+    /// 100. Zero dà zone di colore piatte e lettere pulite, valori alti volti e
+    /// colori fedeli, con più nodi. `None` lo sceglie dall'immagine.
+    pub detail: Option<u8>,
     /// Distanza massima tra curva e bordo dei pixel, da 0,1 a 10 pixel.
     pub tolerance: f64,
     /// Cifre decimali delle coordinate, da 0 a 6.
@@ -61,6 +78,7 @@ impl Default for Options {
         Self {
             colors: None,
             min_area: 4,
+            detail: None,
             tolerance: 0.6,
             precision: 2,
             group_by_color: false,
@@ -73,6 +91,9 @@ impl Options {
     fn check(&self) -> Result<(), Error> {
         if self.colors.is_some_and(|c| !(1..=256).contains(&c)) {
             return Err(Error::InvalidOption("il numero di colori va da 1 a 256"));
+        }
+        if self.detail.is_some_and(|d| d > 100) {
+            return Err(Error::InvalidOption("il dettaglio va da 0 a 100"));
         }
         if !(0.1..=10.0).contains(&self.tolerance) {
             return Err(Error::InvalidOption("la tolleranza va da 0,1 a 10"));
@@ -578,6 +599,10 @@ mod tests {
         for options in [
             Options {
                 colors: Some(0),
+                ..Options::default()
+            },
+            Options {
+                detail: Some(101),
                 ..Options::default()
             },
             Options {
