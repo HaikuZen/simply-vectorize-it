@@ -81,6 +81,16 @@ test("ricolorare una regione e tornare indietro non lascia modifiche", () => {
   assert.equal(NONE.regions.size, 0);
 });
 
+test("unirsi a una sfumatura di più colori la rende di uno solo, se si toccano", () => {
+  // Le regioni 1 e 2 sono disegnate insieme; la 3 le tocca, la 4 no.
+  const groups = Uint32Array.of(0, 1, 1, 2, 3);
+  const sheet = new Sheet(parts, NONE);
+  const join = (region: number) =>
+    sheet.join(Uint8Array.from(groups, (_, r) => Number(r === region)), 1, groups, 7).regions;
+  assert.deepEqual([...join(3)], [[2, 0]]);
+  assert.deepEqual([...join(4)], [[4, 0]]);
+});
+
 test("due colori resi uguali diventano uno, e cambiano insieme", () => {
   const joined = new Sheet(parts, NONE).recolor(RED, BLUE);
   const sheet = new Sheet(parts, joined);

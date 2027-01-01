@@ -254,10 +254,10 @@ impl<'a> Layers<'a> {
     }
 
     fn paint(&self, region: u32) -> Paint {
-        let gradient = self.paints.gradients[region as usize];
+        let gradient = &self.paints.gradients[region as usize];
         Paint {
             color: self.color(region),
-            gradient: gradient.map_or(0, |_| region),
+            gradient: gradient.as_ref().map_or(0, |_| region),
         }
     }
 
@@ -434,16 +434,24 @@ impl Format {
         for (region, gradient) in gradients.iter().enumerate() {
             let Some(Gradient {
                 ends: [a, b],
-                colors: [from, to],
+                colors,
             }) = gradient
             else {
                 continue;
             };
             let [x1, y1, x2, y2] = [a.x, a.y, b.x, b.y].map(|v| self.number(v));
-            let (from, to) = (hex(*from), hex(*to));
+            let last = colors.len() - 1;
+            let mut stops = String::new();
+            for (i, color) in colors.iter().enumerate() {
+                let offset = match i as f64 / last as f64 {
+                    0.0 => String::new(),
+                    at => format!(" offset=\"{}\"", (at * 1000.0).round() / 1000.0),
+                };
+                let _ = write!(stops, "<stop{offset} stop-color=\"{}\"/>", hex(*color));
+            }
             let _ = writeln!(
                 out,
-                "<linearGradient id=\"g{region}\" gradientUnits=\"userSpaceOnUse\" x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\"><stop stop-color=\"{from}\"/><stop offset=\"1\" stop-color=\"{to}\"/></linearGradient>"
+                "<linearGradient id=\"g{region}\" gradientUnits=\"userSpaceOnUse\" x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\">{stops}</linearGradient>"
             );
         }
         out.push_str("</defs>\n");

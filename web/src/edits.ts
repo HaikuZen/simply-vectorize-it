@@ -73,6 +73,18 @@ export class Sheet {
     return out;
   }
 
+  /**
+   * Unisce la selezione alla forma che contiene `target`. Se si toccano e la
+   * destinazione è una sfumatura fatta di più colori, diventa tutta di uno.
+   */
+  join(members: Uint8Array, target: number, groups: Uint32Array, width: number): Edits {
+    const into = this.members({ kind: "region", region: target }, groups);
+    const both = touching(this.parts.labels, width, members, into)
+      ? members.map((inside, region) => inside | into[region]!)
+      : members;
+    return this.paint(both, this.indexOf(target));
+  }
+
   /** Dà alle regioni indicate il colore di un indice della palette. */
   paint(members: Uint8Array, index: number): Edits {
     const regions = new Map(this.edits.regions);
@@ -93,6 +105,20 @@ export class Sheet {
     }
     return { ...this.edits, palette };
   }
+}
+
+/** Una regione del primo insieme ha un lato in comune con una del secondo. */
+function touching(
+  labels: Uint32Array,
+  width: number,
+  a: Uint8Array,
+  b: Uint8Array,
+): boolean {
+  const meet = (i: number, j: number) => {
+    const [p, q] = [labels[i]!, labels[j]!];
+    return p !== q && ((a[p]! && b[q]!) || (a[q]! && b[p]!));
+  };
+  return labels.some((_, i) => (i % width > 0 && meet(i, i - 1)) || (i >= width && meet(i, i - width)));
 }
 
 /** Pixel di ogni regione di partenza. */

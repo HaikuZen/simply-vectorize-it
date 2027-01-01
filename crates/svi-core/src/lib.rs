@@ -5,12 +5,13 @@
 //! scrittura dell'SVG. I pixel di anti-aliasing non generano colori: danno la
 //! posizione dei confini con precisione inferiore al pixel. Se l'immagine ha
 //! artefatti JPEG li si attenua e si fondono le regioni che ne derivano. Le
-//! sfumature diventano fasce, ognuna con una sfumatura lineare propria.
+//! sfumature sono regioni riempite con una sfumatura lineare.
 
 mod color;
 mod denoise;
 mod edge;
 mod fit;
+mod fusion;
 mod gradient;
 mod letters;
 mod merge;
@@ -75,7 +76,8 @@ pub struct Options {
     /// il numero di nodi ma non cambia la forma visibile.
     pub seal_seams: bool,
     /// Riempie con una sfumatura lineare le regioni in cui il colore cambia
-    /// gradualmente. Senza, ogni regione ha un colore solo.
+    /// gradualmente, e fonde quelle che ne sono fasce. Senza, ogni regione ha un
+    /// colore solo.
     pub gradients: bool,
 }
 
@@ -492,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ramp_is_drawn_with_gradients() {
+    fn a_ramp_is_one_shape() {
         let options = Options::default();
         let plain = Options {
             gradients: false,
@@ -502,18 +504,18 @@ mod tests {
             vectorize(&sky(), &options).unwrap(),
             vectorize(&sky(), &plain).unwrap(),
         );
-        assert!(!flat.contains("url("), "{flat}");
-        assert_eq!(shapes(&soft), shapes(&flat));
+        assert!(!flat.contains("url(") && shapes(&flat) > 5, "{flat}");
+        // Il cielo, il prato di un colore solo e il tratto sotto la giuntura.
+        assert_eq!(soft.matches("<linearGradient").count(), 1, "{soft}");
+        assert_eq!(shapes(&soft) - soft.matches("stroke=").count(), 2);
+        assert!(soft.contains("fill=\"#1e7832\""), "{soft}");
         // Ogni riferimento ha la sua definizione, prima dell'uso.
         let defs = soft.find("</defs>").unwrap();
         for (at, _) in soft.match_indices("url(#") {
             let id = soft[at + 5..].split(')').next().unwrap();
             assert!(at > defs && soft[..defs].contains(&format!("id=\"{id}\"")));
         }
-        // Anche i tratti sotto le giunture seguono la sfumatura.
-        assert!(soft.contains("stroke=\"url(#"), "{soft}");
-        // Il prato resta di un colore solo, come un disegno senza sfumature.
-        assert!(soft.contains("fill=\"#1e7832\""), "{soft}");
+        // Un disegno senza sfumature non cambia.
         let square = soft_halves();
         assert_eq!(
             vectorize(&square, &options).unwrap(),
@@ -522,38 +524,40 @@ mod tests {
     }
 
     #[test]
-    fn edited_regions_lose_their_gradient() {
+    fn edits_dissolve_a_fused_shape() {
         let options = Options::default();
         let parts = Segmentation::new(&sky(), &options).unwrap();
-        let count = |edits: &Edits| {
-            let svg = parts.draw(edits, &options).unwrap().svg;
-            svg.matches("<linearGradient").count()
+        let draw = |regions: Vec<(u32, u16)>, palette| {
+            let edits = Edits { palette, regions };
+            parts.draw(&edits, &options).unwrap()
         };
-        let all = count(&Edits::default());
-        let middle = parts.labels()[45 * 90 + 45];
-        let meadow = parts.colors()[parts.labels()[110 * 90] as usize];
-        let recolored = Edits {
-            regions: vec![(middle, meadow)],
-            ..Edits::default()
-        };
-        assert_eq!(count(&recolored), all - 1);
-        // Unita alla fascia accanto: cambiano tutte e due.
-        let below = parts.labels()[(45..90)
-            .map(|y| y * 90 + 45)
-            .find(|&i| parts.labels()[i] != middle)
-            .unwrap()];
-        let merged = Edits {
-            regions: vec![(middle, parts.colors()[below as usize])],
-            ..Edits::default()
-        };
-        assert_eq!(count(&merged), all - 2);
+        let count = |d: &Drawing| d.svg.matches("<linearGradient").count();
+        let at = |y: usize| parts.labels()[y * 90 + 45];
+        let color = |r: u32| parts.colors()[r as usize];
+        let (top, middle, meadow) = (at(0), at(45), at(110));
+        let plain = draw(vec![], None);
+        let group = |d: &Drawing, r: u32| d.groups[r as usize];
+        assert_eq!(group(&plain, top), group(&plain, middle));
+        assert_ne!(group(&plain, top), group(&plain, meadow));
+
+        // Ricolorare una fascia scioglie il gruppo: le altre restano sfumate.
+        let one = draw(vec![(middle, color(meadow))], None);
+        assert_ne!(group(&one, top), group(&one, middle));
+        assert!(count(&one) > 2, "{}", one.svg);
         let mut palette = parts.palette().to_vec();
-        palette[usize::from(parts.colors()[middle as usize])] = RED;
-        let painted = Edits {
-            palette: Some(palette),
-            ..Edits::default()
-        };
-        assert_eq!(count(&painted), all - 1);
+        palette[usize::from(color(middle))] = RED;
+        assert_eq!(count(&draw(vec![], Some(palette))), count(&one));
+        // Ricolorarle tutte dà una forma sola.
+        let sky: Vec<_> = (1..plain.groups.len() as u32)
+            .filter(|&r| group(&plain, r) == group(&plain, top))
+            .map(|r| (r, color(meadow)))
+            .collect();
+        let all = draw(sky, None);
+        assert_eq!((count(&all), shapes(&all.svg)), (0, 1), "{}", all.svg);
+        // Una modifica altrove non tocca il cielo.
+        let mut palette = parts.palette().to_vec();
+        palette[usize::from(color(meadow))] = RED;
+        assert_eq!(count(&draw(vec![], Some(palette))), 1);
     }
 
     #[test]

@@ -22,23 +22,48 @@ const MIN_PASSAGE: f64 = 7.0 / 255.0;
 /// piatta, sembrano sfumature: distanza in pixel da cui sono trascurabili, e
 /// contrasto da cui un bordo ne produce.
 const RINGING: usize = 3;
-const SHARP: f32 = 0.15;
+pub const SHARP: f32 = 0.15;
 /// Varianza della posizione dentro un pixel: evita divisioni per zero nelle
 /// regioni larghe un pixel.
 const WITHIN: f64 = 1.0 / 12.0;
 /// Distanza tra il centro dell'ultimo pixel interno e il contorno.
-const RIM: f64 = 1.5;
+pub const RIM: f64 = 1.5;
 
-/// Sfumatura tra due colori opachi, costante oltre gli estremi.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Una regione più sottile, in varianza, non mostra se il suo colore cambia:
+/// corrisponde a tre righe di pixel interni.
+const THIN: f64 = 0.6;
+
+/// Sfumatura tra colori opachi equidistanti, costante oltre gli estremi.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
     pub ends: [Point; 2],
-    pub colors: [[u8; 3]; 2],
+    pub colors: Vec<[u8; 3]>,
+}
+
+impl Gradient {
+    /// Colore in un punto, tra 0 e 1.
+    pub fn color(&self, [x, y]: [f64; 2]) -> [f64; 3] {
+        let [from, to] = self.ends;
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let t = ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy);
+        let last = self.colors.len() - 1;
+        let t = t.clamp(0.0, 1.0) * last as f64;
+        let i = (t as usize).min(last - 1);
+        let (a, b, f) = (self.colors[i], self.colors[i + 1], t - i as f64);
+        [0, 1, 2].map(|k| (f64::from(a[k]) * (1.0 - f) + f64::from(b[k]) * f) / 255.0)
+    }
+}
+
+/// Risultato di [`find`], per ogni regione.
+pub struct Found {
+    pub gradients: Vec<Option<Gradient>>,
+    /// Regioni abbastanza grandi da vedere che il colore è uniforme.
+    pub even: Vec<bool>,
 }
 
 /// Somme sui pixel interni di una regione.
 #[derive(Clone, Copy, Default)]
-struct Sums {
+pub struct Sums {
     count: f64,
     at: [f64; 2],
     color: [f64; 3],
@@ -50,16 +75,26 @@ struct Sums {
 }
 
 /// Direzione di massima variazione e colore che cresce lungo di essa.
-struct Slope {
+pub struct Slope {
     center: [f64; 2],
     color: [f64; 3],
     axis: [f64; 2],
     rate: [f64; 3],
 }
 
+impl Slope {
+    /// Posizione di un punto lungo la direzione.
+    pub fn along(&self, [x, y]: [f64; 2]) -> f64 {
+        (x - self.center[0]) * self.axis[0] + (y - self.center[1]) * self.axis[1]
+    }
+
+    pub fn at(&self, t: f64) -> [f64; 2] {
+        [0, 1].map(|i| self.center[i] + self.axis[i] * t)
+    }
+}
+
 impl Sums {
-    fn add(&mut self, at: [f64; 2], color: &Blend) {
-        let c = [color[0], color[1], color[2]].map(f64::from);
+    pub fn add(&mut self, at: [f64; 2], c: [f64; 3]) {
         self.count += 1.0;
         for i in 0..2 {
             self.at[i] += at[i];
@@ -76,18 +111,32 @@ impl Sums {
         self.spread[2] += at[1] * at[1];
     }
 
+    /// Dispersione dei pixel: `xx`, `xy`, `yy`.
+    fn spread(&self) -> [f64; 3] {
+        let n = self.count;
+        let [x, y] = self.at.map(|v| v / n);
+        let [xx, xy, yy] = self.spread.map(|v| v / n);
+        [xx - x * x + WITHIN, xy - x * y, yy - y * y + WITHIN]
+    }
+
+    /// Abbastanza pixel, e non solo lungo una linea.
+    fn wide(&self) -> bool {
+        let [xx, xy, yy] = self.spread();
+        let half = (xx + yy) / 2.0;
+        let least = half - ((xx - yy) / 2.0).hypot(xy);
+        self.count >= MIN_PIXELS && least >= THIN
+    }
+
     /// Minimi quadrati con una sola direzione per tutti i canali. `None` se un
     /// colore piatto va quasi altrettanto bene.
-    fn slope(&self, share: f64) -> Option<Slope> {
+    pub fn slope(&self, share: f64) -> Option<Slope> {
         let n = self.count;
         if n < MIN_PIXELS {
             return None;
         }
         let center = self.at.map(|v| v / n);
         let color = self.color.map(|v| v / n);
-        let xx = self.spread[0] / n - center[0] * center[0] + WITHIN;
-        let xy = self.spread[1] / n - center[0] * center[1];
-        let yy = self.spread[2] / n - center[1] * center[1] + WITHIN;
+        let [xx, xy, yy] = self.spread();
         let cross = [0, 1].map(|i| [0, 1, 2].map(|k| self.cross[i][k] / n - center[i] * color[k]));
         let variance = self.square / n - dot(color, color);
 
@@ -128,18 +177,13 @@ impl Sums {
     }
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// Sfumatura di ogni regione opaca che ne ha bisogno. `ringing` indica grafica
 /// piatta con artefatti JPEG.
-pub fn find(
-    pixels: &[Blend],
-    palette: &[[u8; 4]],
-    regions: &Regions,
-    ringing: bool,
-) -> Vec<Option<Gradient>> {
+pub fn find(pixels: &[Blend], palette: &[[u8; 4]], regions: &Regions, ringing: bool) -> Found {
     let (w, h) = (regions.width, regions.height);
     let labels = &regions.labels;
     // Accanto a un'altra regione il colore può essere una miscela.
@@ -162,7 +206,7 @@ pub fn find(
 
     let mut sums = vec![Sums::default(); regions.colors.len()];
     for &i in &inside {
-        sums[labels[i] as usize].add(at(i), &pixels[i]);
+        sums[labels[i] as usize].add(at(i), [0, 1, 2].map(|k| f64::from(pixels[i][k])));
     }
     let share = if ringing { MIN_FLAT_SHARE } else { MIN_SHARE };
     let slopes: Vec<Option<Slope>> = sums.iter().map(|s| s.slope(share)).collect();
@@ -170,8 +214,7 @@ pub fn find(
     for &i in &inside {
         let region = labels[i] as usize;
         if let Some(s) = &slopes[region] {
-            let [x, y] = at(i);
-            let t = (x - s.center[0]) * s.axis[0] + (y - s.center[1]) * s.axis[1];
+            let t = s.along(at(i));
             let range = &mut ranges[region];
             *range = (range.0.min(t), range.1.max(t));
         }
@@ -187,10 +230,22 @@ pub fn find(
             let [r, g, b, _] = unblend(&[c[0], c[1], c[2], 1.0]);
             [r, g, b]
         });
-        let ends = ends.map(|t| point(s.center[0] + s.axis[0] * t, s.center[1] + s.axis[1] * t));
-        (colors[0] != colors[1]).then_some(Gradient { ends, colors })
+        let ends = ends.map(|t| {
+            let [x, y] = s.at(t);
+            point(x, y)
+        });
+        (colors[0] != colors[1]).then(|| Gradient {
+            ends,
+            colors: colors.to_vec(),
+        })
     };
-    slopes.into_iter().zip(ranges).map(gradient).collect()
+    let gradients: Vec<_> = slopes.into_iter().zip(ranges).map(gradient).collect();
+    let wide = sums.iter().map(Sums::wide);
+    let even = wide
+        .zip(&gradients)
+        .map(|(wide, gradient)| wide && gradient.is_none())
+        .collect();
+    Found { gradients, even }
 }
 
 /// Pixel a meno di `RINGING` da un bordo netto.
@@ -238,7 +293,9 @@ mod tests {
             areas: vec![0, (SIDE * SIDE) as u32],
             saddles: Vec::new(),
         };
-        find(&pixels, &[[0, 0, 0, 255]], &regions, false)[1]
+        find(&pixels, &[[0, 0, 0, 255]], &regions, false)
+            .gradients
+            .swap_remove(1)
     }
 
     #[test]
@@ -248,8 +305,8 @@ mod tests {
             let along = |x: f64, y: f64| (x - 20.0) * cos + (y - 20.0) * sin;
             let color = |t: f64| [120.0 + 2.0 * t, 130.0 - t, 90.0];
             let found = whole(|x, y| color(along(x, y))).unwrap();
-            for (end, got) in found.ends.iter().zip(found.colors) {
-                for (a, b) in color(along(end.x, end.y)).into_iter().zip(got) {
+            for (end, got) in found.ends.iter().zip(&found.colors) {
+                for (a, b) in color(along(end.x, end.y)).into_iter().zip(*got) {
                     assert!((a - f64::from(b)).abs() < 1.1, "{turn}: {found:?}");
                 }
             }

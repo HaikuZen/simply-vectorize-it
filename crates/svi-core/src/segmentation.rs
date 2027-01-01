@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use crate::color::{distance_sq, even_darks, perceptual};
-use crate::gradient::{self, Gradient};
+use crate::fusion::{self, Fusion, Tints};
+use crate::gradient::{self, Found, Gradient};
 use crate::mixture::{Blend, blend, unblend};
 use crate::palette::Indexed;
 use crate::regions::{self, Regions};
@@ -24,14 +25,15 @@ pub struct Segmentation {
     detail: Option<u8>,
     palette: Vec<[u8; 4]>,
     regions: Regions,
-    gradients: Vec<Option<Gradient>>,
+    found: Found,
+    fusion: Fusion,
 }
 
 /// Modifiche alla segmentazione. Quelle vuote non cambiano nulla.
 ///
 /// Le regioni vicine che finiscono per avere lo stesso colore si uniscono: per
 /// unirne due basta dare a una il colore dell'altra. Una regione modificata perde
-/// la sua sfumatura.
+/// la sua sfumatura, e quelle fuse con lei tornano separate.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Edits {
     /// Sostituisce la palette, con lo stesso numero di colori.
@@ -174,14 +176,22 @@ impl Segmentation {
         if regions.areas.len() - 1 > MAX_REGIONS {
             return Err(Error::TooComplex);
         }
-        let gradients = gradient::find(&pixels, &indexed.palette, &regions, detail == Some(0));
+        let tints = match detail {
+            None => Tints::Clean,
+            Some(0) => Tints::Noisy,
+            Some(_) => Tints::Painted,
+        };
+        let ringing = tints == Tints::Noisy;
+        let found = gradient::find(&pixels, &indexed.palette, &regions, ringing);
+        let fusion = fusion::fuse(&pixels, &indexed.palette, &regions, &found, tints);
         Ok(Self {
             pixels,
             noise,
             detail,
             palette: indexed.palette,
             regions,
-            gradients,
+            found,
+            fusion,
         })
     }
 
@@ -211,12 +221,25 @@ impl Segmentation {
     pub fn draw(&self, edits: &Edits, options: &Options) -> Result<Drawing, Error> {
         options.check()?;
         let palette = edits.palette.as_ref().unwrap_or(&self.palette);
-        let edited = if *edits == Edits::default() {
-            None
+        let colors = self.edited_colors(edits, palette)?;
+        let roots = if options.gradients {
+            self.kept_fusions(&colors, palette)
         } else {
-            let colors = self.edited_colors(edits, palette)?;
-            Some(regions::regroup(&self.regions, &colors))
+            (0..colors.len() as u32).collect()
         };
+        let fused = (0..).zip(&roots).any(|(r, &root)| r != root);
+        let edited = (fused || *edits != Edits::default()).then(|| {
+            // Le regioni fuse hanno una chiave propria, le altre il colore.
+            let mut keys: Vec<u32> = colors.iter().map(|&c| u32::from(c)).collect();
+            for (region, &root) in roots.iter().enumerate() {
+                if root as usize != region {
+                    let key = palette.len() as u32 + root;
+                    keys[region] = key;
+                    keys[root as usize] = key;
+                }
+            }
+            regions::regroup(&self.regions, &colors, &keys)
+        });
         let (regions, groups) = match &edited {
             Some((regions, groups)) => (regions, groups.clone()),
             None => (
@@ -240,7 +263,7 @@ impl Segmentation {
             )
         };
         let gradients = if options.gradients {
-            self.kept_gradients(regions, &groups, palette)
+            self.kept_gradients(regions, &groups, &roots, palette)
         } else {
             vec![None; regions.colors.len()]
         };
@@ -252,22 +275,39 @@ impl Segmentation {
         Ok(Drawing { svg, groups })
     }
 
+    /// Radici delle fusioni senza regioni ricolorate; le altre si sciolgono.
+    fn kept_fusions(&self, colors: &[u16], palette: &[[u8; 4]]) -> Vec<u32> {
+        let roots = &self.fusion.roots;
+        let mut whole = vec![true; roots.len()];
+        for (region, &root) in roots.iter().enumerate().skip(1) {
+            let before = self.palette[usize::from(self.regions.colors[region])];
+            whole[root as usize] &= palette[usize::from(colors[region])] == before;
+        }
+        let keep = |(region, &root): (u32, &u32)| if whole[root as usize] { root } else { region };
+        (0..).zip(roots).map(keep).collect()
+    }
+
     /// Sfumatura delle regioni disegnate: resta a quelle che le modifiche non
     /// hanno unito né ricolorato.
     fn kept_gradients(
         &self,
         regions: &Regions,
         groups: &[u32],
+        roots: &[u32],
         palette: &[[u8; 4]],
     ) -> Vec<Option<Gradient>> {
         let mut out = vec![None; regions.colors.len()];
         for (region, &group) in groups.iter().enumerate().skip(1) {
             let group = group as usize;
+            if roots[region] as usize != region {
+                out[group].clone_from(&self.fusion.gradients[roots[region] as usize]);
+                continue;
+            }
             let before = self.palette[usize::from(self.regions.colors[region])];
             let now = palette[usize::from(regions.colors[group])];
             let whole = regions.areas[group] == self.regions.areas[region];
             if whole && before == now {
-                out[group] = self.gradients[region];
+                out[group] = self.found.gradients[region].clone();
             }
         }
         out

@@ -235,25 +235,29 @@ test("le sfumature si possono togliere, e una forma ricolorata le perde", async 
   await status(/sfumature/);
   const initial = await download();
   const count = (svg: string) => svg.match(/<linearGradient/g)?.length ?? 0;
-  assert.ok(count(initial.svg) > 2);
+  assert.equal(count(initial.svg), 1);
 
+  // Il cielo è una forma sola, anche da selezionare e da unire.
   await tap("#source", 60, 45);
-  const before = await text("#status");
+  assert.match(await text("#selected"), /10\.?800 px/);
   await page.click("#merge");
-  await page.click(".swatch[aria-label^='#208030']");
-  await page.waitForFunction(
-    (before) => document.getElementById("status")!.textContent !== before &&
-      /Convertita/.test(document.getElementById("status")!.textContent!),
-    before,
-  );
-  assert.equal(count((await download()).svg), count(initial.svg) - 1);
+  await tap("#source", 60, 110);
+  await status(/^1 forme.*1 colori\. Convertita/);
   await page.click("#undo");
-  await status(new RegExp(`${count(initial.svg)} sfumature`));
+  await status(/1 sfumature/);
   assert.deepEqual(await download(), initial);
+  // Lo stesso al contrario: il prato si unisce al cielo.
+  await tap("#source", 60, 110);
+  await page.click("#merge");
+  await tap("#source", 60, 45);
+  await status(/^1 forme.*1 colori\. Convertita/);
+  await page.click("#undo");
+  await status(/1 sfumature/);
 
   await page.uncheck("[name=gradients]");
   await status(/colori\. Convertita/);
   assert.equal(count((await download()).svg), 0);
+  assert.ok(Number(/^(\d+) forme/.exec(await text("#status"))![1]) > 5);
   clean();
 });
 
