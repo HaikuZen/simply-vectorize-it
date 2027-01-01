@@ -16,7 +16,6 @@ mod mixture;
 mod palette;
 mod primitive;
 mod regions;
-mod seam;
 mod segmentation;
 mod svg;
 mod topology;
@@ -315,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn seams_stay_exact_next_to_transparency() {
+    fn seams_follow_the_shared_border() {
         let halves = |around: [u8; 4]| {
             let picture = image(120, 120, |x, y| match (x, y) {
                 (30..60, 30..90) => RED,
@@ -324,13 +323,14 @@ mod tests {
             });
             vectorize(&picture, &Options::default()).unwrap()
         };
-        // Su sfondo opaco il tratto è più largo e si ferma prima degli estremi.
-        let solid = halves(WHITE);
-        assert!(solid.contains("stroke-width=\"1.5\" d=\"M60 "), "{solid}");
-        assert!(!solid.contains("d=\"M60 90L60 30\""), "{solid}");
-        let clear = halves([0; 4]);
+        // Su sfondo opaco il tratto è più largo.
+        let (solid, clear) = (halves(WHITE), halves([0; 4]));
+        assert!(solid.contains("stroke-width=\"1.75\""), "{solid}");
         assert!(!clear.contains("stroke-width"), "{clear}");
-        assert!(clear.contains("d=\"M60 30L60 90\"") || clear.contains("d=\"M60 90L60 30\""));
+        for svg in [solid, clear] {
+            let exact = ["d=\"M60 30L60 90\"", "d=\"M60 90L60 30\""];
+            assert!(exact.iter().any(|d| svg.contains(d)), "{svg}");
+        }
     }
 
     /// Due rettangoli affiancati, rosso e blu, su fondo bianco, a frazioni di

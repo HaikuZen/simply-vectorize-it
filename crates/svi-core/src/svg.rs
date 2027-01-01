@@ -7,8 +7,11 @@ use std::fmt::Write as _;
 use crate::Options;
 use crate::fit::{Curve, Point, Segment};
 use crate::regions::Regions;
-use crate::seam;
 use crate::topology::{OUTSIDE, Step, Topology};
+
+/// Larghezza dei tratti sotto le giunture, se tutta l'immagine è opaca: copre i
+/// pixel in cui i due bordi sfumano, anche in diagonale.
+const SEAM: f64 = 1.75;
 
 pub fn write(
     regions: &Regions,
@@ -33,7 +36,10 @@ pub fn write(
         BTreeMap::new()
     };
     let width = if layers.solid() {
-        format!(" stroke-width=\"{}\"", format.number(seam::WIDTH))
+        format!(
+            " stroke-width=\"{}\" stroke-linejoin=\"round\"",
+            format.number(SEAM)
+        )
     } else {
         String::new()
     };
@@ -55,8 +61,9 @@ pub fn write(
         if depth != Some(group[0].depth) {
             depth = Some(group[0].depth);
             for ([r, g, b, _], traces) in seams.remove(&group[0].depth).unwrap_or_default() {
-                // Rimpicciolito con il disegno, il tratto non coprirebbe più
-                // l'intero pixel in cui i due bordi sfumano.
+                // I due bordi sfumano in un pixel dello schermo a ogni
+                // ingrandimento, quindi anche il tratto ha spessore fisso. Per
+                // restare coperto deve seguire esattamente il confine.
                 let _ = write!(
                     out,
                     "<path fill=\"none\" stroke=\"#{r:02x}{g:02x}{b:02x}\" vector-effect=\"non-scaling-stroke\"{width} d=\""
@@ -237,7 +244,7 @@ impl<'a> Layers<'a> {
     /// così tra loro e non con lo sfondo.
     ///
     /// Se tutto è opaco le forme coprono comunque i tratti, che possono essere
-    /// più larghi e approssimati; altrimenti seguono esattamente i confini.
+    /// più larghi e unire confini consecutivi.
     fn seams(&self, curves: &[Curve]) -> Seams {
         let depths = self.seam_depths();
         let loose = self.solid();
@@ -265,23 +272,18 @@ impl<'a> Layers<'a> {
                 let Some(depth) = own(&run[0]) else {
                     continue;
                 };
-                let curve = |step: &Step| &curves[step.chain as usize];
-                let trace = if loose {
-                    let run: Vec<Curve> = run
-                        .iter()
-                        .map(|s| {
-                            if s.reversed {
-                                curve(s).reversed()
-                            } else {
-                                curve(s).clone()
-                            }
-                        })
-                        .collect();
-                    // Attorno ai gruppi annidati c'è una forma già disegnata.
-                    seam::loosen(&run, depth > 0)
-                } else {
-                    curve(&run[0]).clone()
+                let mut parts = run.iter().map(|step| {
+                    let curve = &curves[step.chain as usize];
+                    if loose && step.reversed {
+                        curve.reversed()
+                    } else {
+                        curve.clone()
+                    }
+                });
+                let Some(mut trace) = parts.next() else {
+                    continue;
                 };
+                trace.segments.extend(parts.flat_map(|c| c.segments));
                 let traces = out.entry(depth).or_default();
                 traces.entry(self.color(l.region)).or_default().push(trace);
             }

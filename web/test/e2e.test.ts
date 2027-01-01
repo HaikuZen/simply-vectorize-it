@@ -117,6 +117,49 @@ const clean = () => {
   assert.deepEqual(outside, []);
 };
 
+test("lo sfondo non traspare tra le forme a nessun ingrandimento", async () => {
+  // Fasce ondulate che riempiono l'immagine, divise da confini curvi.
+  const colors = [0xc03030, 0xe8c040, 0x3080c0, 0xf0f0f0];
+  const wave = (x: number, y: number) => y + 9 * Math.sin(x / 11) + 5 * Math.sin((x + y) / 5);
+  const bands = bmp(160, 120, (x, y) => colors[Math.floor((wave(x, y) + 20) / 24) % 4]!);
+  await open("fasce.bmp", bands);
+  await converted();
+  const { svg } = await download();
+  assert.match(svg, /non-scaling-stroke/);
+
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  try {
+    const view = await context.newPage();
+    const source = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    for (const zoom of [0.25, 0.5, 1, 2, 5, 12]) {
+      // Lo stesso disegno su nero e su bianco: dove differisce, si vede lo sfondo.
+      const leak = await view.evaluate(
+        async ([source, zoom]) => {
+          const image = new Image();
+          image.src = source;
+          await image.decode();
+          const [w, h] = [160 * zoom, 120 * zoom];
+          const draw = (color: string) => {
+            const canvas = new OffscreenCanvas(Math.min(w, 900), Math.min(h, 700));
+            const context = canvas.getContext("2d")!;
+            context.fillStyle = color;
+            context.fillRect(0, 0, w, h);
+            context.drawImage(image, 0, 0, w, h);
+            return context.getImageData(0, 0, canvas.width, canvas.height).data;
+          };
+          const [black, white] = [draw("#000"), draw("#fff")];
+          return black.reduce((most, v, i) => Math.max(most, white[i]! - v), 0);
+        },
+        [source, zoom] as const,
+      );
+      assert.ok(leak < 40, `a ${zoom}× traspare ${leak}/255`);
+    }
+  } finally {
+    await context.close();
+  }
+  clean();
+});
+
 test("apre, converte e scarica lo stesso SVG della riga di comando", async () => {
   await page.setInputFiles("#file", photo);
   await converted();
