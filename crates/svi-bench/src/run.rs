@@ -15,7 +15,7 @@ use crate::Result;
 use crate::alloc::peak_during;
 use crate::corpus::{self, Drawing, Variant, case_id};
 use crate::metrics::contour::{self, Contours, Direction};
-use crate::metrics::{color, coverage, nodes, ssim};
+use crate::metrics::{banding, color, coverage, nodes, ssim};
 use crate::raster::{Raster, Vector};
 
 pub struct Settings {
@@ -49,6 +49,7 @@ pub struct Quality {
     pub delta_e_edge: Option<f64>,
     pub delta_e_flat: Option<f64>,
     pub ssim: Option<f64>,
+    pub banding: Option<f64>,
     pub missing_mean: Option<f64>,
     pub missing_p95: Option<f64>,
     pub missing_share: Option<f64>,
@@ -66,13 +67,14 @@ pub struct Quality {
 
 impl Quality {
     /// Nome e valore di ogni metrica, per i confronti tra esecuzioni.
-    pub fn fields(&self) -> [(&'static str, Option<f64>); 16] {
+    pub fn fields(&self) -> [(&'static str, Option<f64>); 17] {
         [
             ("delta_e_mean", Some(self.delta_e_mean)),
             ("delta_e_p95", Some(self.delta_e_p95)),
             ("delta_e_edge", self.delta_e_edge),
             ("delta_e_flat", self.delta_e_flat),
             ("ssim", self.ssim),
+            ("banding", self.banding),
             ("missing_mean", self.missing_mean),
             ("missing_p95", self.missing_p95),
             ("missing_share", self.missing_share),
@@ -176,6 +178,7 @@ impl Truth {
             delta_e_edge: color.edge,
             delta_e_flat: color.flat,
             ssim: ssim::ssim(&self.raster, &result),
+            banding: banding::share(&self.raster, &result, &self.edges),
             missing_mean: pick(&missing, |d| d.mean),
             missing_p95: pick(&missing, |d| d.p95),
             missing_share: pick(&missing, |d| d.unmatched),

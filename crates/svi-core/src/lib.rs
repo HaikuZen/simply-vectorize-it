@@ -5,12 +5,13 @@
 //! scrittura dell'SVG. I pixel di anti-aliasing non generano colori: danno la
 //! posizione dei confini con precisione inferiore al pixel. Se l'immagine ha
 //! artefatti JPEG li si attenua e si fondono le regioni che ne derivano. Le
-//! sfumature diventano bande di colore.
+//! sfumature diventano fasce, ognuna con una sfumatura lineare propria.
 
 mod color;
 mod denoise;
 mod edge;
 mod fit;
+mod gradient;
 mod letters;
 mod merge;
 mod mixture;
@@ -73,6 +74,9 @@ pub struct Options {
     /// perché l'anti-aliasing del visualizzatore non mostri lo sfondo. Aumenta
     /// il numero di nodi ma non cambia la forma visibile.
     pub seal_seams: bool,
+    /// Riempie con una sfumatura lineare le regioni in cui il colore cambia
+    /// gradualmente. Senza, ogni regione ha un colore solo.
+    pub gradients: bool,
 }
 
 impl Default for Options {
@@ -85,6 +89,7 @@ impl Default for Options {
             precision: 2,
             group_by_color: false,
             seal_seams: true,
+            gradients: true,
         }
     }
 }
@@ -476,6 +481,79 @@ mod tests {
             !clear.contains("#ffffff") && !clear.contains("#010203"),
             "{clear}"
         );
+    }
+
+    /// Cielo sfumato sopra un prato di un colore solo.
+    fn sky() -> RgbaImage {
+        image(90, 120, |_, y| match y {
+            0..90 => [120 + y as u8, 150, 220, 255],
+            _ => [30, 120, 50, 255],
+        })
+    }
+
+    #[test]
+    fn a_ramp_is_drawn_with_gradients() {
+        let options = Options::default();
+        let plain = Options {
+            gradients: false,
+            ..Options::default()
+        };
+        let (soft, flat) = (
+            vectorize(&sky(), &options).unwrap(),
+            vectorize(&sky(), &plain).unwrap(),
+        );
+        assert!(!flat.contains("url("), "{flat}");
+        assert_eq!(shapes(&soft), shapes(&flat));
+        // Ogni riferimento ha la sua definizione, prima dell'uso.
+        let defs = soft.find("</defs>").unwrap();
+        for (at, _) in soft.match_indices("url(#") {
+            let id = soft[at + 5..].split(')').next().unwrap();
+            assert!(at > defs && soft[..defs].contains(&format!("id=\"{id}\"")));
+        }
+        // Anche i tratti sotto le giunture seguono la sfumatura.
+        assert!(soft.contains("stroke=\"url(#"), "{soft}");
+        // Il prato resta di un colore solo, come un disegno senza sfumature.
+        assert!(soft.contains("fill=\"#1e7832\""), "{soft}");
+        let square = soft_halves();
+        assert_eq!(
+            vectorize(&square, &options).unwrap(),
+            vectorize(&square, &plain).unwrap()
+        );
+    }
+
+    #[test]
+    fn edited_regions_lose_their_gradient() {
+        let options = Options::default();
+        let parts = Segmentation::new(&sky(), &options).unwrap();
+        let count = |edits: &Edits| {
+            let svg = parts.draw(edits, &options).unwrap().svg;
+            svg.matches("<linearGradient").count()
+        };
+        let all = count(&Edits::default());
+        let middle = parts.labels()[45 * 90 + 45];
+        let meadow = parts.colors()[parts.labels()[110 * 90] as usize];
+        let recolored = Edits {
+            regions: vec![(middle, meadow)],
+            ..Edits::default()
+        };
+        assert_eq!(count(&recolored), all - 1);
+        // Unita alla fascia accanto: cambiano tutte e due.
+        let below = parts.labels()[(45..90)
+            .map(|y| y * 90 + 45)
+            .find(|&i| parts.labels()[i] != middle)
+            .unwrap()];
+        let merged = Edits {
+            regions: vec![(middle, parts.colors()[below as usize])],
+            ..Edits::default()
+        };
+        assert_eq!(count(&merged), all - 2);
+        let mut palette = parts.palette().to_vec();
+        palette[usize::from(parts.colors()[middle as usize])] = RED;
+        let painted = Edits {
+            palette: Some(palette),
+            ..Edits::default()
+        };
+        assert_eq!(count(&painted), all - 1);
     }
 
     #[test]

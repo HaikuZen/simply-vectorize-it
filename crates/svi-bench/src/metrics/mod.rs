@@ -1,5 +1,6 @@
 //! Metriche di qualità. Le definizioni complete sono in `bench/README.md`.
 
+pub mod banding;
 pub mod color;
 pub mod contour;
 pub mod coverage;

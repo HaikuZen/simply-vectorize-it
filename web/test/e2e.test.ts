@@ -227,6 +227,36 @@ test("il dettaglio si sceglie da solo e si può cambiare", async () => {
   clean();
 });
 
+test("le sfumature si possono togliere, e una forma ricolorata le perde", async () => {
+  // Un cielo sfumato sopra un prato di un colore solo.
+  const level = (y: number) => Math.round(120 + y);
+  const sky = bmp(120, 120, (_, y) => (y < 90 ? (level(y) << 16) | (150 << 8) | 220 : 0x208030));
+  await open("cielo.bmp", sky);
+  await status(/sfumature/);
+  const initial = await download();
+  const count = (svg: string) => svg.match(/<linearGradient/g)?.length ?? 0;
+  assert.ok(count(initial.svg) > 2);
+
+  await tap("#source", 60, 45);
+  const before = await text("#status");
+  await page.click("#merge");
+  await page.click(".swatch[aria-label^='#208030']");
+  await page.waitForFunction(
+    (before) => document.getElementById("status")!.textContent !== before &&
+      /Convertita/.test(document.getElementById("status")!.textContent!),
+    before,
+  );
+  assert.equal(count((await download()).svg), count(initial.svg) - 1);
+  await page.click("#undo");
+  await status(new RegExp(`${count(initial.svg)} sfumature`));
+  assert.deepEqual(await download(), initial);
+
+  await page.uncheck("[name=gradients]");
+  await status(/colori\. Convertita/);
+  assert.equal(count((await download()).svg), 0);
+  clean();
+});
+
 test("zoom e spostamento valgono per entrambi i riquadri", async () => {
   await open("bandiera.bmp", flag);
   await converted();

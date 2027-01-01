@@ -37,6 +37,7 @@ function open(file: ArrayBuffer): Opened {
     precision: settings.precision,
     groupByColor: settings.groupByColor,
     sealSeams: settings.sealSeams,
+    gradients: settings.gradients,
   };
   settings.free();
   const rgba = picture.rgba() as Uint8Array<ArrayBuffer>;
@@ -54,6 +55,7 @@ function convert(wanted: Settings, edits: Edits): Converted {
     settings.precision = wanted.precision;
     settings.groupByColor = wanted.groupByColor;
     settings.sealSeams = wanted.sealSeams;
+    settings.gradients = wanted.gradients;
     const start = performance.now();
     const key = `${wanted.colors}/${wanted.minArea}/${wanted.detail}`;
     const fresh = !parts || key !== partsKey;

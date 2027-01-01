@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use crate::color::{distance_sq, even_darks, perceptual};
+use crate::gradient::{self, Gradient};
 use crate::mixture::{Blend, blend, unblend};
 use crate::palette::Indexed;
 use crate::regions::{self, Regions};
@@ -23,12 +24,14 @@ pub struct Segmentation {
     detail: Option<u8>,
     palette: Vec<[u8; 4]>,
     regions: Regions,
+    gradients: Vec<Option<Gradient>>,
 }
 
 /// Modifiche alla segmentazione. Quelle vuote non cambiano nulla.
 ///
 /// Le regioni vicine che finiscono per avere lo stesso colore si uniscono: per
-/// unirne due basta dare a una il colore dell'altra.
+/// unirne due basta dare a una il colore dell'altra. Una regione modificata perde
+/// la sua sfumatura.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Edits {
     /// Sostituisce la palette, con lo stesso numero di colori.
@@ -171,12 +174,14 @@ impl Segmentation {
         if regions.areas.len() - 1 > MAX_REGIONS {
             return Err(Error::TooComplex);
         }
+        let gradients = gradient::find(&pixels, &indexed.palette, &regions, detail == Some(0));
         Ok(Self {
             pixels,
             noise,
             detail,
             palette: indexed.palette,
             regions,
+            gradients,
         })
     }
 
@@ -234,8 +239,38 @@ impl Segmentation {
                 options.tolerance,
             )
         };
-        let svg = svg::write(regions, palette, &topology, &curves, options);
+        let gradients = if options.gradients {
+            self.kept_gradients(regions, &groups, palette)
+        } else {
+            vec![None; regions.colors.len()]
+        };
+        let paints = svg::Paints {
+            palette,
+            gradients: &gradients,
+        };
+        let svg = svg::write(regions, &paints, &topology, &curves, options);
         Ok(Drawing { svg, groups })
+    }
+
+    /// Sfumatura delle regioni disegnate: resta a quelle che le modifiche non
+    /// hanno unito né ricolorato.
+    fn kept_gradients(
+        &self,
+        regions: &Regions,
+        groups: &[u32],
+        palette: &[[u8; 4]],
+    ) -> Vec<Option<Gradient>> {
+        let mut out = vec![None; regions.colors.len()];
+        for (region, &group) in groups.iter().enumerate().skip(1) {
+            let group = group as usize;
+            let before = self.palette[usize::from(self.regions.colors[region])];
+            let now = palette[usize::from(regions.colors[group])];
+            let whole = regions.areas[group] == self.regions.areas[region];
+            if whole && before == now {
+                out[group] = self.gradients[region];
+            }
+        }
+        out
     }
 
     /// Colore di ogni regione dopo le modifiche. Tra colori uguali vale il primo
