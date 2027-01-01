@@ -73,6 +73,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M11** Scritte piccole più leggibili nei JPEG: un solo inchiostro per riga, bordi dalla luminosità
 - [x] **M12** Selezione facile col dito e di più forme insieme
 - [x] **M13** SVG più leggeri, con lo stesso disegno
+- [x] **M14** Meno nodi nelle illustrazioni dipinte
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 
@@ -107,7 +108,7 @@ cargo run --release -p svi-cli -- convert logo.png logo.svg
 cargo run --release -p svi-bench -- run
 ```
 
-Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Nelle illustrazioni e nelle fotografie `--detail`, da 0 a 100, regola il compromesso: valori bassi danno lettere pulite e pochi nodi, valori alti volti e colori più fedeli; se manca dipende dall'immagine. Le righe di testo orizzontali, alte fino a 48 pixel, si riconoscono e restano pulite anche con dettaglio alto. Dove il colore cambia gradualmente le regioni ricevono una sfumatura lineare, e le fasce di una stessa sfumatura diventano una forma sola; `--no-gradients` lascia un colore solo per forma, per esempio per taglio o stampa, e una forma modificata nell'interfaccia torna di un colore solo. Restano due limiti: le sfumature radiali e quelle irregolari restano divise in fasce; in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
+Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Nelle illustrazioni e nelle fotografie `--detail`, da 0 a 100, regola il compromesso: valori bassi danno lettere pulite e pochi nodi, valori alti volti e colori più fedeli; se manca dipende dall'immagine. Nelle illustrazioni i contorni si semplificano, soprattutto tra colori simili, e le macchie più piccole si fondono: si perdono riflessi e particolari tenui di pochi pixel, che `--detail 100` conserva. Le righe di testo orizzontali, alte fino a 48 pixel, si riconoscono e restano pulite anche con dettaglio alto. Dove il colore cambia gradualmente le regioni ricevono una sfumatura lineare, e le fasce di una stessa sfumatura diventano una forma sola; `--no-gradients` lascia un colore solo per forma, per esempio per taglio o stampa, e una forma modificata nell'interfaccia torna di un colore solo. Restano due limiti: le sfumature radiali e quelle irregolari restano divise in fasce; in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
 
 Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
 
