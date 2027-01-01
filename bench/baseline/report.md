@@ -182,15 +182,15 @@ Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono 
 | | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
 | --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
 | caffe-aurora · svi | 1 | 0,30 | 2,02 | 3,27 | 0,09 | 0,9967 | 0,01 | – | – | 725 | 76 | 0,0 | 0,0 |
-| faro-rosso · svi | 1 | 2,72 | 6,71 | 3,26 | 1,49 | 0,8488 | 2,48 | – | – | 50253 | 3566 | 0,0 | 101,3 |
-| lago-inverno · svi | 1 | 2,36 | 6,92 | 3,47 | 1,05 | 0,9063 | 0,45 | – | – | 55807 | 4135 | 0,0 | 0,0 |
-| lago-notte · svi | 1 | 2,05 | 5,80 | 3,34 | 1,08 | 0,9158 | 2,32 | – | – | 40260 | 2734 | 0,0 | 0,0 |
-| lago-sereno · svi | 1 | 2,46 | 7,01 | 3,64 | 1,02 | 0,8897 | 1,29 | – | – | 44466 | 2999 | 0,0 | 0,0 |
-| marmellata · svi | 1 | 2,45 | 6,91 | 3,35 | 1,14 | 0,8925 | 1,11 | – | – | 38444 | 2783 | 0,0 | 6,6 |
+| faro-rosso · svi | 1 | 2,83 | 7,08 | 3,41 | 1,49 | 0,8366 | 2,32 | – | – | 31923 | 2907 | 0,0 | 96,4 |
+| lago-inverno · svi | 1 | 2,39 | 7,17 | 3,57 | 0,98 | 0,8974 | 0,64 | – | – | 40796 | 3429 | 0,0 | 0,0 |
+| lago-notte · svi | 1 | 2,10 | 5,99 | 3,46 | 1,07 | 0,9077 | 2,36 | – | – | 27518 | 2233 | 0,0 | 0,0 |
+| lago-sereno · svi | 1 | 2,58 | 7,37 | 3,81 | 1,06 | 0,8770 | 1,14 | – | – | 30320 | 2431 | 0,0 | 0,0 |
+| marmellata · svi | 1 | 2,52 | 7,18 | 3,46 | 1,15 | 0,8855 | 1,12 | – | – | 25507 | 2268 | 0,0 | 7,2 |
 | re-bastoni · svi | 1 | 1,11 | 5,95 | 4,23 | 0,20 | 0,9838 | 0,09 | – | – | 12382 | 899 | 0,0 | 0,0 |
 | re-denari · svi | 1 | 1,28 | 6,06 | 3,94 | 0,30 | 0,9853 | 0,12 | – | – | 10941 | 825 | 0,0 | 0,0 |
 | san-gennaro-gravel · svi | 1 | 0,92 | 4,97 | 4,30 | 0,11 | 0,9823 | 0,00 | – | – | 12874 | 1366 | 0,0 | 0,0 |
-| via-di-citta · svi | 1 | 3,67 | 9,15 | 3,98 | 1,64 | 0,7726 | 0,36 | – | – | 78510 | 5922 | 0,0 | 116,9 |
+| via-di-citta · svi | 1 | 3,87 | 9,79 | 4,20 | 1,66 | 0,7491 | 1,25 | – | – | 53122 | 4652 | 0,0 | 111,9 |
 | re-bastoni · vector-magic | 1 | 1,32 | 7,66 | 5,29 | 0,15 | 0,9623 | 0,09 | – | – | 10289 | 824 | 0,0 | 9147,1 |
 | re-denari · vector-magic | 1 | 1,55 | 8,33 | 5,06 | 0,25 | 0,9610 | 0,14 | – | – | 8172 | 698 | 0,0 | 11043,3 |
 | caffe-aurora · vtracer | 1 | 0,64 | 2,10 | 6,04 | 0,27 | 0,9821 | 0,01 | – | – | 2927 | 308 | 0,0 | 0,0 |
@@ -220,21 +220,21 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
-| svi | 48 px | 2,2 | 11,4 | 0,3 |
-| svi | 128 px | 10,8 | 57,5 | 0,9 |
-| svi | 256 px | 41,7 | 141,7 | 3,6 |
-| svi | 512 px | 151,2 | 327,8 | 14,3 |
-| svi | reali | 2069,2 | 2480,3 | 64,2 |
+| svi | 48 px | 2,2 | 11,3 | 0,3 |
+| svi | 128 px | 10,6 | 56,7 | 0,9 |
+| svi | 256 px | 40,8 | 140,6 | 3,6 |
+| svi | 512 px | 145,8 | 323,5 | 14,3 |
+| svi | reali | 1957,7 | 2355,3 | 64,1 |
 | vtracer | 48 px | 0,5 | 2,6 | 0,8 |
-| vtracer | 128 px | 2,0 | 16,7 | 3,2 |
-| vtracer | 256 px | 6,1 | 50,9 | 6,9 |
-| vtracer | 512 px | 19,9 | 156,2 | 27,3 |
-| vtracer | reali | 1267,9 | 5183,3 | 200,4 |
+| vtracer | 128 px | 2,0 | 16,8 | 3,2 |
+| vtracer | 256 px | 6,0 | 53,0 | 6,9 |
+| vtracer | 512 px | 19,7 | 157,8 | 27,3 |
+| vtracer | reali | 1118,3 | 3918,3 | 200,4 |
 | vtracer-cutout | 48 px | 0,6 | 2,3 | 0,8 |
-| vtracer-cutout | 128 px | 2,1 | 13,6 | 3,2 |
-| vtracer-cutout | 256 px | 6,1 | 45,6 | 6,9 |
-| vtracer-cutout | 512 px | 20,3 | 154,1 | 27,3 |
-| vtracer-cutout | reali | 1109,2 | 5128,3 | 200,4 |
+| vtracer-cutout | 128 px | 2,1 | 13,7 | 3,2 |
+| vtracer-cutout | 256 px | 6,1 | 46,6 | 6,9 |
+| vtracer-cutout | 512 px | 20,0 | 155,3 | 27,3 |
+| vtracer-cutout | reali | 970,7 | 3642,3 | 200,4 |
 
 ## Confronto con vector-magic
 

@@ -38,6 +38,11 @@ const CROWDED: f64 = 0.6;
 const CLEAR: f32 = 0.05;
 /// Pixel esaminati per lato alla ricerca di un colore puro.
 const DEPTH: isize = 3;
+/// Semplificando, tolleranza e rumore crescono di questa parte ovunque, e fino
+/// a tanto di più dove il contrasto scende sotto `FAINT`.
+const SLACK: f64 = 0.4;
+const FAINT_SLACK: f64 = 2.0;
+const FAINT: f64 = 0.2;
 /// Colori dell'immagine provati come sfondo che traspare.
 const MAX_UNDER: usize = 8;
 
@@ -48,6 +53,10 @@ pub struct Trace {
     pub upright: Vec<bool>,
     /// Scarto quadratico medio atteso rispetto al bordo vero.
     pub noise: f64,
+    /// Quanto allargare la tolleranza, da 1 in su.
+    pub slack: f64,
+    /// Quanto preferire meno nodi a uno scarto minore, da 0 a 1.
+    pub simplicity: f64,
     /// I campioni sono più precisi del pixel.
     pub smooth: bool,
 }
@@ -58,6 +67,8 @@ pub struct Edges<'a> {
     pixels: Cow<'a, [Blend]>,
     /// Ampiezza degli artefatti JPEG.
     noise: f32,
+    /// Da 0 a 1: quanto semplificare i confini, soprattutto quelli tenui.
+    simplicity: f64,
     residual: f32,
     palette: Vec<Blend>,
     /// Colori che possono trasparire tra due forme: bianco, trasparente e
@@ -116,9 +127,21 @@ impl<'a> Edges<'a> {
             regions,
             pixels,
             noise,
+            simplicity: 0.0,
             residual: RESIDUAL.max(noise * NOISE_RESIDUAL),
             palette: palette.iter().map(|&c| blend(c)).collect(),
         }
+    }
+
+    pub fn simplified(mut self, simplicity: f64) -> Self {
+        self.simplicity = simplicity;
+        self
+    }
+
+    /// Un confine tra colori simili può scostarsi di più: l'occhio non lo nota.
+    fn slack(&self, contrast: f32) -> f64 {
+        let faint = (1.0 - f64::from(contrast) / FAINT).max(0.0);
+        1.0 + self.simplicity * FAINT_SLACK * faint
     }
 
     pub fn trace(&self, chain: &Chain) -> Trace {
@@ -133,18 +156,24 @@ impl<'a> Edges<'a> {
         // partenza, e ogni tratto ha i suoi colori.
         let sides: Vec<&[Vertex]> = chain.points.windows(2).collect();
         let mut contrast = f32::INFINITY;
+        let mut strongest = 0f32;
         let mut crossings: Vec<Crossing> = Vec::with_capacity(sides.len());
         for run in sides.chunk_by(|p, q| self.pair(p) == self.pair(q)) {
             let (left, right) = self.pair(run[0]);
-            contrast = contrast.min(distance(self.color(left), self.color(right)));
+            let difference = distance(self.color(left), self.color(right));
+            contrast = contrast.min(difference);
+            strongest = strongest.max(difference);
             let model = self.model(run, left, right);
             crossings.extend(run.iter().map(|p| self.crossing(p[0], p[1], left, model)));
         }
+        let slack = self.slack(strongest);
         if !is_smooth(&crossings, contrast) {
             return Trace {
                 points: middles(),
                 upright: crossings.iter().map(|c| c.vertical).collect(),
-                noise: CRISP_NOISE,
+                noise: CRISP_NOISE * slack,
+                slack: slack * (1.0 + SLACK * self.simplicity),
+                simplicity: self.simplicity,
                 smooth: false,
             };
         }
@@ -176,7 +205,9 @@ impl<'a> Edges<'a> {
         Trace {
             points,
             upright,
-            noise: (error / contrast).clamp(floor, CRISP_NOISE),
+            noise: (error / contrast).clamp(floor, CRISP_NOISE) * slack,
+            slack: slack * (1.0 + SLACK * self.simplicity),
+            simplicity: self.simplicity,
             smooth: true,
         }
     }

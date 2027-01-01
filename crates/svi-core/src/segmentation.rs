@@ -13,7 +13,7 @@ use crate::mixture::{Blend, blend, unblend};
 use crate::palette::Indexed;
 use crate::regions::{self, Regions};
 use crate::topology;
-use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL};
+use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL, simplicity};
 use crate::{
     Error, Options, RgbaImage, denoise, edge, fit, halo, ink, letters, merge, mixture, palette, svg,
 };
@@ -91,7 +91,13 @@ impl Noisy<'_> {
             return Err(Error::TooComplex);
         }
         let limit = f64::from(limit.powi(2));
-        let mut merged = merge::merge(&regions, &mut indexed, &self.resolved, limit);
+        let mut merged = merge::merge(
+            &regions,
+            &mut indexed,
+            &self.resolved,
+            limit,
+            simplicity(Some(detail)),
+        );
         if let Some((colors, regions, _)) = flat {
             let source = letters::Source {
                 flat: regions,
@@ -266,7 +272,8 @@ impl Segmentation {
         let topology = topology::build(regions);
         let original = edited.as_ref().map(|_| topology::build(&self.regions));
         let curves = {
-            let edges = edge::Edges::new(&self.pixels, &self.palette, &self.regions, self.noise);
+            let edges = edge::Edges::new(&self.pixels, &self.palette, &self.regions, self.noise)
+                .simplified(simplicity(self.detail));
             let (width, height) = (regions.width as u32, regions.height as u32);
             let original = original.as_ref().unwrap_or(&topology);
             fit::fit_all(
@@ -401,5 +408,28 @@ mod tests {
 
         let colors = |d| divided(&painted, Some(d)).palette().len();
         assert!(colors(0) < colors(30) && colors(30) <= colors(100));
+    }
+
+    #[test]
+    fn simpler_outlines_have_fewer_nodes() {
+        assert_eq!([None, Some(0), Some(100)].map(simplicity), [0.0; 3]);
+        assert_eq!([Some(1), Some(70)].map(simplicity), [1.0; 2]);
+        assert!((0.1..0.9).contains(&simplicity(Some(85))));
+
+        // Le stesse regioni, disegnate con e senza semplificare.
+        let waves = |x: u32, y: u32| (f64::from(x) / 23.0).sin() * (f64::from(y) / 31.0).cos();
+        let image = grainy(|x, y| match x % 40 {
+            0..5 => 8.0,
+            _ => 120.0 + 90.0 * waves(x, y),
+        });
+        let mut parts = divided(&image, Some(70));
+        let mut nodes = || {
+            let options = Options::default();
+            let svg = parts.draw(&Edits::default(), &options).unwrap().svg;
+            parts.detail = Some(100);
+            crate::path::absolute(&svg).matches(['L', 'C']).count()
+        };
+        let (simple, full) = (nodes(), nodes());
+        assert!(simple * 10 < full * 9, "{simple} {full}");
     }
 }

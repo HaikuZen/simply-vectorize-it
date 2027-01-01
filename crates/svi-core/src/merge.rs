@@ -28,7 +28,19 @@ fn key(cost: f64) -> u64 {
 }
 
 /// Restituisce, per ogni pixel, la regione in cui è finito.
-pub fn merge(regions: &Regions, indexed: &mut Indexed, colors: &[[u8; 4]], limit: f64) -> Vec<u32> {
+///
+/// `simplicity`, da 0 a 1, toglie più facilmente le regioni piccole.
+pub fn merge(
+    regions: &Regions,
+    indexed: &mut Indexed,
+    colors: &[[u8; 4]],
+    limit: f64,
+    simplicity: f64,
+) -> Vec<u32> {
+    let cost = |a: &Node, b: &Node, length| {
+        let fixed = REGION + (SIMPLE_REGION - REGION) * simplicity;
+        gap(a, b) / (length + fixed)
+    };
     let mut nodes: Vec<Node> = (0..regions.areas.len())
         .map(|i| Node {
             parent: i as u32,
@@ -135,13 +147,15 @@ pub fn merge(regions: &Regions, indexed: &mut Indexed, colors: &[[u8; 4]], limit
 /// Ogni regione costa quanto questa lunghezza di confine, anche se è minuscola:
 /// i suoi nodi non scendono sotto un minimo.
 const REGION: f64 = 25.0;
+/// Lo stesso costo quando si semplifica.
+const SIMPLE_REGION: f64 = 50.0;
 
-/// Errore quadratico aggiunto dall'unione, per unità di costo tolta.
-fn cost(a: &Node, b: &Node, length: f64) -> f64 {
+/// Errore quadratico aggiunto dall'unione.
+fn gap(a: &Node, b: &Node) -> f64 {
     let gap: f64 = (0..4)
         .map(|k| (a.sum[k] / a.area - b.sum[k] / b.area).powi(2))
         .sum();
-    gap * a.area * b.area / (a.area + b.area) / (length + REGION)
+    gap * a.area * b.area / (a.area + b.area)
 }
 
 fn find(nodes: &mut [Node], mut i: u32) -> u32 {
@@ -173,7 +187,7 @@ mod tests {
         };
         let colors: Vec<_> = (0..256).map(|i| palette[usize::from(color(i))]).collect();
         let regions = regions::segment(&mut indexed, 16, 16, 0);
-        merge(&regions, &mut indexed, &colors, 0.03 * 0.03);
+        merge(&regions, &mut indexed, &colors, 0.03 * 0.03, 0.0);
         assert_eq!(indexed.pixels[3 * 16 + 3], 0);
         assert_eq!(indexed.pixels[3 * 16 + 10], 2);
     }

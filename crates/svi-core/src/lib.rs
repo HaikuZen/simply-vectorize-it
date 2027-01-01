@@ -57,6 +57,16 @@ const MIN_PAINTED: usize = 10_000;
 /// Dettaglio scelto per le immagini dipinte.
 const PAINTED_DETAIL: u8 = 70;
 
+/// Quanto semplificare forme e contorni, da 0 a 1, con il dettaglio usato: per
+/// intero fino a quello scelto per i dipinti, per nulla con quello massimo. Le
+/// immagini pulite e le zone piatte non si semplificano.
+fn simplicity(detail: Option<u8>) -> f64 {
+    match detail {
+        None | Some(0) => 0.0,
+        Some(d) => (f64::from(100 - d.min(100)) / f64::from(100 - PAINTED_DETAIL)).min(1.0),
+    }
+}
+
 /// Parametri della conversione.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
@@ -66,7 +76,8 @@ pub struct Options {
     pub min_area: u32,
     /// Con artefatti JPEG o trame: quanti passaggi di tono conservare, da 0 a
     /// 100. Zero dà zone di colore piatte e lettere pulite, valori alti volti e
-    /// colori fedeli, con più nodi. `None` lo sceglie dall'immagine.
+    /// colori fedeli, con più nodi; oltre 70 i contorni si semplificano sempre
+    /// meno. `None` lo sceglie dall'immagine.
     pub detail: Option<u8>,
     /// Distanza massima tra curva e bordo dei pixel, da 0,1 a 10 pixel.
     pub tolerance: f64,

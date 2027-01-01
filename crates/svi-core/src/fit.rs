@@ -334,6 +334,9 @@ pub struct Samples {
     parts: isize,
     /// Distanza massima tra curva e campioni.
     pub tolerance: f64,
+    /// Errore quadratico ammesso, in unità di rumore, e suo peso.
+    spread: f64,
+    weight: f64,
     /// Campioni da ignorare accanto a spigoli e nodi: la copertura vi misura
     /// l'area smussata, non la posizione di un solo lato.
     pub skip: isize,
@@ -349,7 +352,9 @@ impl Samples {
             closed,
             noise: trace.noise,
             parts,
-            tolerance: tolerance * if trace.smooth { SMOOTH_TOLERANCE } else { 1.0 },
+            tolerance: tolerance * trace.slack * if trace.smooth { SMOOTH_TOLERANCE } else { 1.0 },
+            spread: 1.0 + (SIMPLE_SPREAD - 1.0) * trace.simplicity,
+            weight: ERROR_WEIGHT + (SIMPLE_WEIGHT - ERROR_WEIGHT) * trace.simplicity,
             skip: isize::from(trace.smooth),
         }
     }
@@ -704,6 +709,9 @@ const LINE_COST: f64 = 1.0;
 const CUBIC_COST: f64 = 1.2;
 const CORNER_COST: f64 = 0.5;
 const ERROR_WEIGHT: f64 = 0.05;
+/// Semplificando, peso dello scarto ed errore quadratico ammesso.
+const SIMPLE_WEIGHT: f64 = 0.01;
+const SIMPLE_SPREAD: f64 = 3.0;
 const MISFIT_COST: f64 = 1.0;
 /// Costo di una curva tirata attorno a uno spigolo certo: la retta e lo spigolo
 /// che farebbe risparmiare. Certo vuol dire che lo scarto dei lati è una
@@ -886,7 +894,7 @@ fn span_cost(
 ) -> Option<f64> {
     let unit = samples.noise.powi(2);
     if let Some(line) = straight(samples, [a, b], [from, to]) {
-        return Some(LINE_COST + ERROR_WEIGHT * line.error / unit);
+        return Some(LINE_COST + samples.weight * line.error / unit);
     }
     let mut points = span_points(samples, a, b);
     let full = points.len();
@@ -898,8 +906,8 @@ fn span_cost(
     // una soluzione esiste sempre.
     let forced = full < 8 || next;
     let scale = full as f64 / points.len().max(1) as f64;
-    let allowed = unit * points.len() as f64;
-    let affordable = ((useful - CUBIC_COST - skipped) / ERROR_WEIGHT * unit / scale).max(0.0);
+    let allowed = samples.spread * unit * points.len() as f64;
+    let affordable = ((useful - CUBIC_COST - skipped) / samples.weight * unit / scale).max(0.0);
     let limit = if forced {
         affordable
     } else {
@@ -914,7 +922,7 @@ fn span_cost(
         MISFIT_COST * if full < 8 { 1.0 } else { 3.0 }
     };
     (accepted || forced)
-        .then_some(CUBIC_COST + skipped + penalty + ERROR_WEIGHT * error * scale / unit)
+        .then_some(CUBIC_COST + skipped + penalty + samples.weight * error * scale / unit)
 }
 
 /// Possibili interruzioni, in ordine: gli spigoli plausibili e punti intermedi
@@ -1018,7 +1026,7 @@ fn subdivide(samples: &Samples, from: isize, to: isize, out: &mut Vec<isize>) {
     let points: Vec<Point> = (0..count / step)
         .map(|i| samples.at(from + i * step))
         .collect();
-    let limit = samples.noise.powi(2) * points.len() as f64;
+    let limit = samples.spread * samples.noise.powi(2) * points.len() as f64;
     let ends = (samples.at(from), samples.at(to - 1));
     let (_, _, worst, error, position) = fit_cubic(&points, ends.0, ends.1, None, None, limit);
     if worst <= samples.tolerance && error <= limit {
