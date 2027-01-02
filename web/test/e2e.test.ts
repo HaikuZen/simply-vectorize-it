@@ -294,6 +294,49 @@ test("la foto di un disegno su carta perde luce e tavolo", async () => {
   clean();
 });
 
+test("un tratteggio fitto si modifica come ogni altro disegno", async () => {
+  // Un reticolo fitto e, sotto, una barra piena: le etichette hanno lati doppi.
+  const hatched = bmp(240, 200, (x, y) => {
+    const wide = x >= 60 && x < 180;
+    const crossed = wide && y >= 50 && y < 130 && (x % 4 === 0 || y % 4 === 0);
+    return crossed || (wide && y >= 145 && y < 155) ? 0x283c8c : 0xebe8e1;
+  });
+  await open("reticolo.bmp", hatched);
+  await page.waitForSelector('#download[download="reticolo.svg"]');
+  const shown = page.locator("#result img");
+  const before = await shown.getAttribute("src");
+  await page.check("[name=paper]");
+  await page.waitForFunction(
+    (before) => document.querySelector("#result img")?.getAttribute("src") !== before,
+    before,
+  );
+  assert.match((await download()).svg, /width="240" height="200" viewBox="0 0 480 400"/);
+  // Si tocca la barra: il velo copre l'immagine e lascia scoperta solo lei.
+  const drawn = (await shown.boundingBox())!;
+  await page.mouse.click(drawn.x + 0.5 * drawn.width, drawn.y + 0.75 * drawn.height);
+  const veil = page.locator("#result .veil");
+  const cover = (await veil.boundingBox())!;
+  for (const side of ["x", "y", "width", "height"] as const) {
+    assert.ok(Math.abs(cover[side] - drawn[side]) < 1, side);
+  }
+  const clear = await veil.evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height } = canvas;
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, width, height);
+    const found = [width, height, 0, 0];
+    for (let i = 0; i < width * height; i++) {
+      if (data[4 * i + 3] !== 0) continue;
+      const [x, y] = [i % width, Math.floor(i / width)];
+      found[0] = Math.min(found[0]!, x);
+      found[1] = Math.min(found[1]!, y);
+      found[2] = Math.max(found[2]!, x + 1);
+      found[3] = Math.max(found[3]!, y + 1);
+    }
+    return found;
+  });
+  [120, 290, 360, 310].forEach((v, i) => assert.ok(Math.abs(clear[i]! - v) <= 2, String(clear)));
+  clean();
+});
+
 test("una sfera sfumata è una forma sola", async () => {
   const ball = bmp(120, 120, (x, y) => {
     if (Math.hypot(x - 59.5, y - 59.5) > 50) return 0xffffff;

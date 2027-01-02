@@ -31,6 +31,38 @@
       "descrizione": "Ramo con foglie e nervature, due inchiostri",
       "origine": "Scritto per questo progetto",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "tratteggio",
+      "file": "tratteggio.svg",
+      "categoria": "foto",
+      "descrizione": "Riquadri a tratti paralleli e incrociati, passo da 3 a 8 pixel",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "sfera",
+      "file": "sfera.svg",
+      "categoria": "foto",
+      "descrizione": "Sfera a tratteggio curvo e incrociato, due inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "colline",
+      "file": "colline.svg",
+      "categoria": "foto",
+      "descrizione": "Colline a tratteggio di densità diverse con una zona piena, due inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "vaso",
+      "file": "vaso.svg",
+      "categoria": "foto",
+      "descrizione": "Vaso a tratteggio blu davanti a un muro a tratteggio nero",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }

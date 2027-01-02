@@ -37,6 +37,8 @@ export interface Crop {
 
 /** Divisione dell'immagine in regioni, numerate da 1. */
 export interface Parts {
+  /** Lato di un pixel dell'immagine in `labels`: 2 per i tratteggi fitti su carta, altrimenti 1. */
+  scale: number;
   /** Regione di ogni pixel, riga per riga. */
   labels: Uint32Array<ArrayBuffer>;
   /** Indice nella palette di ogni regione. */

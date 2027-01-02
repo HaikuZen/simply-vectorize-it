@@ -9,14 +9,15 @@ use std::collections::BTreeMap;
 use crate::color::{distance_sq, even_darks, perceptual};
 use crate::fusion::{self, Fusion};
 use crate::gradient::{self, Found, Gradient, Tints};
+use crate::hatch::Crowded;
 use crate::mixture::{Blend, blend, unblend};
 use crate::palette::{Indexed, Tally};
 use crate::regions::{self, Regions};
 use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL, simplicity};
 use crate::{
-    Error, Options, RgbaImage, denoise, edge, fit, halo, ink, letters, merge, mixture, palette,
-    paper, print, svg,
+    Error, Options, RgbaImage, crop, denoise, edge, fit, halo, ink, letters, merge, mixture,
+    palette, paper, print, svg,
 };
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
@@ -28,6 +29,8 @@ pub struct Segmentation {
     detail: Option<u8>,
     /// Il foglio di una foto è stato trovato.
     on_paper: bool,
+    /// Lato, in pixel delle regioni, di un pixel dell'immagine.
+    scale: usize,
     palette: Vec<[u8; 4]>,
     regions: Regions,
     found: Found,
@@ -60,6 +63,8 @@ struct Noisy<'a> {
     options: &'a Options,
 }
 
+/// Divisione piatta e sua scala.
+type Drawn = (Divided, usize);
 type Divided = (Indexed, Regions, Option<u8>);
 
 impl Noisy<'_> {
@@ -81,21 +86,30 @@ impl Noisy<'_> {
         Ok(self.divide(PAINTED_DETAIL, Some(&flat)).unwrap_or(flat))
     }
 
-    /// Il disegno di un foglio fotografato, nei suoi inchiostri.
-    fn divide_drawing(&self) -> Result<Divided, Error> {
+    /// Il disegno di un foglio fotografato, nei suoi inchiostri. Con un tratteggio
+    /// fitto la divisione ha lati doppi.
+    fn divide_drawing(&self, crowded: Option<Crowded>) -> Result<Drawn, Error> {
         let flat = self.divide(0, None)?;
         let solid = |i: usize| self.source[i] == i as u32;
         let (width, height) = (self.width, self.height);
         let most = self.options.colors.map(usize::from);
-        let print = print::separate(self.raw, &flat.0, solid, width, height, most);
-        let Some(mut indexed) = print else {
-            return Ok(flat);
-        };
-        let regions = regions::segment(&mut indexed, width, height, self.options.min_area);
-        if regions.areas.len() - 1 > MAX_REGIONS {
-            return Err(Error::TooComplex);
+        // Se a dimensione doppia è troppo complesso, resta quella della foto.
+        for (scale, crowded) in [(2, crowded), (1, None)] {
+            if scale == 2 && crowded.is_none() {
+                continue;
+            }
+            let print = print::separate(self.raw, &flat.0, solid, width, height, most, crowded);
+            let Some(mut indexed) = print else {
+                return Ok((flat, 1));
+            };
+            // I fori di un tratteggio sono più piccoli di una macchia: il lato, non l'area.
+            let least = self.options.min_area.saturating_mul(scale as u32);
+            let regions = regions::segment(&mut indexed, width * scale, height * scale, least);
+            if regions.areas.len() - 1 <= MAX_REGIONS {
+                return Ok(((indexed, regions, Some(0)), scale));
+            }
         }
-        Ok((indexed, regions, Some(0)))
+        Err(Error::TooComplex)
     }
 
     /// Una stampa a pochi inchiostri, divisa in quelli. Non se il numero di colori
@@ -241,7 +255,7 @@ impl Segmentation {
         let (width, height) = (image.width as usize, image.height as usize);
         let sheet = options.paper.then(|| paper::clean(image)).flatten();
         let raw = match &sheet {
-            Some(pixels) => pixels,
+            Some((pixels, _)) => pixels,
             None => image.pixels.as_chunks::<4>().0,
         };
         let mut pixels: Vec<Blend> = raw.iter().map(|&p| blend(p)).collect();
@@ -250,6 +264,7 @@ impl Segmentation {
             noise = noise.max(MIN_PAPER_NOISE);
         }
         let (indexed, regions, detail);
+        let mut scale = 1;
         if noise > 0.0 {
             pixels = denoise::smooth(pixels, width, height, noise);
             let source = denoise::climb(&pixels, width, height, noise);
@@ -267,11 +282,16 @@ impl Segmentation {
                 noise,
                 options,
             };
-            (indexed, regions, detail) = if sheet.is_some() {
-                noisy.divide_drawing()?
+            (indexed, regions, detail) = if let Some((_, crowded)) = &sheet {
+                let (divided, sides) = noisy.divide_drawing(crowded.clone())?;
+                scale = sides;
+                divided
             } else {
                 noisy.divide_best()?
             };
+            if scale == 2 {
+                pixels = crop::double(&pixels, width, height);
+            }
         } else {
             let resolved = mixture::resolve(image);
             let mut flat = palette::build(&resolved, options.colors, palette::SAME_COLOR);
@@ -302,6 +322,7 @@ impl Segmentation {
             noise,
             detail,
             on_paper: sheet.is_some(),
+            scale,
             palette: indexed.palette,
             regions,
             found,
@@ -319,6 +340,12 @@ impl Segmentation {
     /// l'immagine è convertita come al solito.
     pub fn on_paper(&self) -> bool {
         self.on_paper
+    }
+
+    /// Lato di un pixel dell'immagine in [`Self::labels`]: 2 per un disegno su
+    /// carta a tratteggio fitto, altrimenti 1.
+    pub fn scale(&self) -> u32 {
+        self.scale as u32
     }
 
     /// Regione di ogni pixel, riga per riga. Le regioni si contano da 1.
@@ -380,7 +407,7 @@ impl Segmentation {
                 &edges,
                 width,
                 height,
-                options.tolerance,
+                options.tolerance * self.scale as f64,
             )
         };
         let gradients = if options.gradients {
@@ -392,7 +419,7 @@ impl Segmentation {
             palette,
             gradients: &gradients,
         };
-        let svg = svg::write(regions, &paints, &topology, &curves, options);
+        let svg = svg::write(regions, &paints, &topology, &curves, options, self.scale);
         Ok(Drawing { svg, groups })
     }
 

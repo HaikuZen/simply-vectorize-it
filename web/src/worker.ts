@@ -100,7 +100,12 @@ function convert(wanted: Settings, edits: Edits): Converted {
     sketch.free();
     const milliseconds = performance.now() - start;
     const sent = fresh
-      ? ({ labels: parts.labels(), colors: parts.colors(), palette: parts.palette() } as SentParts)
+      ? ({
+          scale: parts.scale(),
+          labels: parts.labels(),
+          colors: parts.colors(),
+          palette: parts.palette(),
+        } as SentParts)
       : undefined;
     const detail = parts.detail() ?? null;
     return { svg, milliseconds, detail, onPaper: parts.onPaper(), parts: sent, groups };
@@ -124,7 +129,9 @@ self.addEventListener("message", ({ data }: MessageEvent<Request>) => {
       send({ kind: "done", id, result }, [result.rgba.buffer]);
     } else {
       const result = convert(data.settings, data.edits);
-      const buffers = [result.groups, ...Object.values(result.parts ?? {})].map((a) => a.buffer);
+      const { parts } = result;
+      const arrays = parts ? [parts.labels, parts.colors, parts.palette] : [];
+      const buffers = [result.groups, ...arrays].map((a) => a.buffer);
       send({ kind: "done", id, result }, buffers);
     }
   } catch (error) {

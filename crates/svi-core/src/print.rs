@@ -7,7 +7,9 @@
 
 use std::cmp::Reverse;
 
+use crate::crop::double;
 use crate::denoise::split;
+use crate::hatch::Crowded;
 use crate::mixture::{Blend, blend};
 use crate::palette::Indexed;
 use crate::paper::WHITE;
@@ -33,6 +35,16 @@ const MAX_INKS: usize = 8;
 /// due: il JPEG sbiadisce la tinta di una miscela e la fa sembrare un colore.
 const APART: f32 = 0.2;
 const UNMIXED: f32 = 0.18;
+
+/// In un tratteggio fitto, un colore più scuro di un inchiostro ma della stessa tinta è lo
+/// stesso inchiostro, che nei tratti sottili non arriva al pieno.
+const SAME_INK: f32 = 0.3;
+const SAME_HUE: f32 = 0.08;
+
+/// Copertura da cui un pixel dice quanto è scuro un inchiostro.
+const NEAR_FULL: f32 = 0.8;
+/// Quota di questi pixel più chiara dell'inchiostro pieno.
+const FULL: f32 = 0.9;
 
 /// Raggio entro cui si cerca un inchiostro pieno, e scarto di colore che conta
 /// la sua mancanza.
@@ -88,6 +100,8 @@ fn off(c: Color, a: Color, b: Color) -> f32 {
 struct Grid {
     width: usize,
     height: usize,
+    /// Lato, in pixel, di un pixel della foto.
+    scale: usize,
 }
 
 impl Grid {
@@ -101,14 +115,14 @@ impl Grid {
 
     /// Coppie di vicini opposti, nelle quattro direzioni.
     fn across(self, i: usize) -> impl Iterator<Item = [usize; 2]> {
-        let (w, h) = (self.width, self.height);
+        let (w, h, s) = (self.width, self.height, self.scale);
         let (x, y) = (i % w, i / w);
-        let (inner_x, inner_y) = (x > 0 && x + 1 < w, y > 0 && y + 1 < h);
+        let (inner_x, inner_y) = (x >= s && x + s < w, y >= s && y + s < h);
         [
-            (1, inner_x),
-            (w, inner_y),
-            (w + 1, inner_x && inner_y),
-            (w.wrapping_sub(1), inner_x && inner_y),
+            (s, inner_x),
+            (s * w, inner_y),
+            (s * (w + 1), inner_x && inner_y),
+            (s * w.wrapping_sub(1), inner_x && inner_y),
         ]
         .into_iter()
         .filter(|&(_, inner)| inner)
@@ -134,18 +148,24 @@ pub fn divide(
     if thin < MIN_THIN * raw.len() as f32 {
         return None;
     }
-    let palette = inks(flat, solid, None, MIN_INK, MAX_INKS)?;
+    let palette = inks(flat, solid, None, false, MIN_INK, MAX_INKS)?;
     let inks: Vec<Color> = palette.iter().map(|&c| color(c)).collect();
     let pure = |c: &&Color| inks.iter().any(|&ink| gap(**c, ink) < MIXED);
     let mixed = pixels.len() - pixels.iter().filter(pure).count();
     if thin < THIN_SHARE * mixed as f32 {
         return None;
     }
-    Some(draw(raw, &pixels, palette, Grid { width, height }))
+    let grid = Grid {
+        width,
+        height,
+        scale: 1,
+    };
+    Some(draw(raw, &pixels, palette, grid, None))
 }
 
 /// Divide negli inchiostri un disegno su carta bianca, senza chiedersi se lo è.
-/// `most` è il numero massimo di colori; `None` se c'è solo la carta.
+/// `most` è il numero massimo di colori; `None` se c'è solo la carta. Con
+/// `crowded`, le zone di tratteggio fitto, la divisione ha lati doppi.
 pub fn separate(
     raw: &[[u8; 4]],
     flat: &Indexed,
@@ -153,21 +173,49 @@ pub fn separate(
     width: usize,
     height: usize,
     most: Option<usize>,
+    crowded: Option<Crowded>,
 ) -> Option<Indexed> {
     let most = most.map_or(MAX_INKS, |most| most.clamp(2, MAX_INKS));
-    let palette = inks(flat, solid, Some(WHITE), MIN_DRAWN, most)?;
+    let mut palette = inks(flat, solid, Some(WHITE), crowded.is_some(), MIN_DRAWN, most)?;
+    if crowded.is_some() {
+        deepen(raw, &mut palette);
+    }
+    let scale = if crowded.is_some() { 2 } else { 1 };
+    let doubled = crowded.is_some().then(|| {
+        let raw: Vec<_> = raw.iter().map(|c| c.map(f32::from)).collect();
+        let round = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+        let big = double(&raw, width, height);
+        big.iter().map(|c| c.map(round)).collect::<Vec<_>>()
+    });
+    let raw = doubled.as_deref().unwrap_or(raw);
     let pixels: Vec<Color> = raw.iter().map(|&c| color(c)).collect();
-    let mut print = draw(raw, &pixels, palette, Grid { width, height });
+    let grid = Grid {
+        width: width * scale,
+        height: height * scale,
+        scale,
+    };
+    let crowded = crowded.map(Crowded::doubled);
+    let mut print = draw(raw, &pixels, palette, grid, crowded.as_ref());
     print.palette[0] = WHITE;
     Some(print)
 }
 
-fn draw(raw: &[[u8; 4]], pixels: &[Color], palette: Vec<[u8; 4]>, grid: Grid) -> Indexed {
+fn draw(
+    raw: &[[u8; 4]],
+    pixels: &[Color],
+    palette: Vec<[u8; 4]>,
+    grid: Grid,
+    crowded: Option<&Crowded>,
+) -> Indexed {
     let inks: Vec<Color> = palette.iter().map(|&c| color(c)).collect();
     let mut pairs = pair(pixels, &inks, grid);
     share_strokes(pixels, &inks, &mut pairs, grid);
-    let pixels = cover(pixels, &inks, &pairs, grid);
-    let palette = inner_colors(raw, palette, &pixels, grid);
+    let pixels = cover(pixels, &inks, &pairs, grid, crowded);
+    let palette = if crowded.is_some() {
+        palette
+    } else {
+        inner_colors(raw, palette, &pixels, grid)
+    };
     Indexed { palette, pixels }
 }
 
@@ -187,11 +235,13 @@ fn thin(pixels: &[Color], w: usize, h: usize) -> usize {
         .count()
 }
 
-/// Inchiostri, dal più esteso, che è la carta.
+/// Inchiostri, dal più esteso, che è la carta. Con `merge_deeper` un nero più pieno
+/// di uno già trovato lo sostituisce.
 fn inks(
     flat: &Indexed,
     solid: impl Fn(usize) -> bool,
     paper: Option<[u8; 4]>,
+    merge_deeper: bool,
     least: f32,
     most: usize,
 ) -> Option<Vec<[u8; 4]>> {
@@ -205,6 +255,18 @@ fn inks(
     let mut inks: Vec<[u8; 4]> = paper.into_iter().collect();
     for i in order.into_iter().filter(|&i| counts[i] as f32 >= least) {
         let c = color(flat.palette[i]);
+        if merge_deeper {
+            let paper = color(inks[0]);
+            let deeper = |ink: Color| {
+                let t = along(c, paper, ink);
+                let full = [0, 1, 2].map(|k| paper[k] + t * (ink[k] - paper[k]));
+                t > 1.0 && gap(c, full) < SAME_HUE && gap(c, ink) < SAME_INK
+            };
+            if let Some(ink) = inks[1..].iter_mut().find(|ink| deeper(color(**ink))) {
+                *ink = flat.palette[i];
+                continue;
+            }
+        }
         let found = inks.iter().map(|&ink| color(ink));
         let known = found.clone().any(|ink| gap(ink, c) < APART)
             || found.clone().enumerate().any(|(n, a)| {
@@ -219,6 +281,34 @@ fn inks(
         inks.truncate(most);
     }
     (2..=most).contains(&inks.len()).then_some(inks)
+}
+
+/// Porta gli inchiostri al pieno: in un tratteggio il colore trovato è la media
+/// con la carta che si vede tra i tratti.
+fn deepen(raw: &[[u8; 4]], palette: &mut [[u8; 4]]) {
+    let inks: Vec<Color> = palette.iter().map(|&c| color(c)).collect();
+    let mut depths = vec![Vec::new(); inks.len()];
+    for c in raw.iter().map(|&c| color(c)) {
+        let nearest = (0..inks.len()).min_by(|&a, &b| gap(c, inks[a]).total_cmp(&gap(c, inks[b])));
+        let Some(n) = nearest.filter(|&n| n > 0) else {
+            continue;
+        };
+        let depth = along(c, inks[0], inks[n]);
+        if depth > NEAR_FULL {
+            depths[n].push(depth);
+        }
+    }
+    for (n, depths) in depths.iter_mut().enumerate() {
+        if depths.is_empty() {
+            continue;
+        }
+        let at = (depths.len() as f32 * FULL) as usize;
+        let full = depths.select_nth_unstable_by(at, f32::total_cmp).1.max(1.0);
+        for k in 0..3 {
+            let [paper, ink] = [palette[0], palette[n]].map(|c| f32::from(c[k]));
+            palette[n][k] = (paper + full * (ink - paper)).round().clamp(0.0, 255.0) as u8;
+        }
+    }
 }
 
 /// I due inchiostri, in ordine di estensione, che spiegano meglio ogni pixel.
@@ -244,7 +334,7 @@ fn pair(pixels: &[Color], inks: &[Color], grid: Grid) -> Vec<[u8; 2]> {
 }
 
 /// Media pesata su cinque pixel per lato.
-fn soften(pixels: &[Color], Grid { width, height }: Grid) -> Vec<Color> {
+fn soften(pixels: &[Color], Grid { width, height, .. }: Grid) -> Vec<Color> {
     let pass = |from: &[Color], step: usize, place: &dyn Fn(usize) -> (usize, usize)| {
         let mix = |i: usize| {
             let (at, count) = place(i);
@@ -342,13 +432,26 @@ fn share_strokes(pixels: &[Color], inks: &[Color], pairs: &mut [[u8; 2]], grid: 
 }
 
 /// Inchiostro di ogni pixel, secondo la copertura e le creste.
-fn cover(pixels: &[Color], inks: &[Color], pairs: &[[u8; 2]], grid: Grid) -> Vec<u16> {
+fn cover(
+    pixels: &[Color],
+    inks: &[Color],
+    pairs: &[[u8; 2]],
+    grid: Grid,
+    crowded: Option<&Crowded>,
+) -> Vec<u16> {
     let weigh = |c: &Color| {
         let [y, b, r, _] = split(&[c[0], c[1], c[2], 1.0] as &Blend);
         [y, b, r]
     };
     let weighed: Vec<Color> = pixels.iter().map(weigh).collect();
     let inks: Vec<Color> = inks.iter().map(weigh).collect();
+    let limits = crowded.map(|crowded| {
+        let share = |(&c, &[a, b]): (&Color, &[u8; 2])| {
+            (a == 0).then(|| along(c, inks[0], inks[usize::from(b)]))
+        };
+        let share: Vec<_> = weighed.iter().zip(pairs).map(share).collect();
+        crowded.limits(grid.width, &share)
+    });
     let mut out = Vec::with_capacity(pixels.len());
     // Pixel che passano all'altro inchiostro se proseguono un tratto.
     let mut weak = vec![false; pixels.len()];
@@ -357,6 +460,11 @@ fn cover(pixels: &[Color], inks: &[Color], pairs: &[[u8; 2]], grid: Grid) -> Vec
         let (from, to) = (inks[usize::from(a)], inks[usize::from(b)]);
         let share = |j: usize| along(weighed[j], from, to);
         let own = share(i);
+        let limit = limits.as_ref().filter(|_| a == 0).and_then(|l| l.at(i));
+        if let Some(limit) = limit {
+            out.push(u16::from(if own >= limit { b } else { a }));
+            continue;
+        }
         let over = own >= HALF;
         // Una fessura chiara in un tratto scuro vale quanto un tratto chiaro.
         let covered = if over { 1.0 - own } else { own };
@@ -397,7 +505,7 @@ fn inner_colors(
 ) -> Vec<[u8; 4]> {
     let mut sums = vec![([0u64; 3], 0u64); palette.len()];
     for (i, &ink) in pixels.iter().enumerate() {
-        if grid.around(i, 1).all(|j| pixels[j] == ink) {
+        if grid.around(i, grid.scale).all(|j| pixels[j] == ink) {
             let (sum, count) = &mut sums[usize::from(ink)];
             (0..3).for_each(|k| sum[k] += u64::from(raw[i][k]));
             *count += 1;

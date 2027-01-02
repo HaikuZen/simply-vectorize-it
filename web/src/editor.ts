@@ -62,7 +62,9 @@ export class Editor {
   #areas = new Uint32Array();
   /** Gruppi dell'ultimo disegno, e le modifiche a cui corrispondono. */
   #drawn: { groups: Uint32Array; edits: Edits } | undefined;
-  #size: Size = { width: 0, height: 0 };
+  #image: Size = { width: 0, height: 0 };
+  /** Dimensione delle etichette, a volte doppia di quella dell'immagine. */
+  #size: Size = this.#image;
   #selection: Selection | undefined;
   /** Si attende la destinazione dell'unione. */
   #merging = false;
@@ -127,6 +129,7 @@ export class Editor {
   /** La segmentazione sta per cambiare: selezione e cronologia non valgono più. */
   reset(size: Size): void {
     this.#history = new History(NONE);
+    this.#image = size;
     this.#size = size;
     this.#drawn = undefined;
     this.#merging = false;
@@ -142,6 +145,8 @@ export class Editor {
   update({ parts, groups }: Converted, edits: Edits): void {
     if (parts) {
       this.#parts = parts;
+      const { width, height } = this.#image;
+      this.#size = { width: width * parts.scale, height: height * parts.scale };
       this.#areas = areas(parts);
     }
     this.#drawn = { groups, edits };
@@ -150,8 +155,12 @@ export class Editor {
   }
 
   /** Tocco sull'immagine. */
-  pick({ x, y, scale, finger }: Touch): void {
+  pick(touch: Touch): void {
     const { width, height } = this.#size;
+    const { finger } = touch;
+    // Dai pixel dell'immagine a quelli delle etichette.
+    const side = this.#parts?.scale ?? 1;
+    const [x, y, scale] = [touch.x * side, touch.y * side, touch.scale / side];
     const inside = x >= 0 && y >= 0 && x < width && y < height;
     if (!this.#ready) return;
     if (!inside) {

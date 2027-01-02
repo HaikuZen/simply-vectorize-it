@@ -88,16 +88,25 @@ pub fn write(
     topology: &Topology,
     curves: &[Curve],
     options: &Options,
+    scale: usize,
 ) -> String {
     let layers = Layers::new(regions, paints, topology);
-    let format = Format::new(options.precision);
+    // A dimensione doppia basta una cifra in meno.
+    let digits = options.precision;
+    let format = Format::new(if scale > 1 {
+        digits.min(digits.max(2) - 1)
+    } else {
+        digits
+    });
     // Ogni catena si arrotonda una volta sola: i due lati restano identici.
     let forward: Vec<Curve> = curves.iter().map(|c| format.round(c)).collect();
     let backward: Vec<Curve> = forward.iter().map(Curve::reversed).collect();
 
     let (w, h) = (regions.width, regions.height);
     let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {w} {h}\">\n",
+        w / scale,
+        h / scale,
     );
     format.gradients(&mut out, paints.gradients);
     let mut seams = if options.seal_seams {

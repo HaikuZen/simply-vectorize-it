@@ -182,6 +182,11 @@ pub struct Parts(Segmentation);
 
 #[wasm_bindgen]
 impl Parts {
+    /// Lato di un pixel dell'immagine nelle etichette: 1 o 2.
+    pub fn scale(&self) -> u32 {
+        self.0.scale()
+    }
+
     /// Regione di ogni pixel, a partire da 1.
     pub fn labels(&self) -> Vec<u32> {
         self.0.labels().to_vec()
