@@ -99,6 +99,25 @@
               <small id="paper-note">Toglie luce, ombre e tavolo; restano pochi inchiostri sul bianco.</small>
             </div>
             <div class="field">
+              <label class="check"><input type="checkbox" name="plotter" /> Per plotter a penna</label>
+              <small>Sole linee in millimetri, con un livello per penna.</small>
+              <div id="plotting" class="plotting" hidden>
+                <label class="measure">Larghezza del disegno <span><input type="number" name="plotWidth" min="10" max="2000" step="any" /> mm</span></label>
+                <label class="measure">Spessore della penna <span><input type="number" name="pen" min="0.05" max="5" step="any" /> mm</span></label>
+                <label class="measure">Larghezza massima della linea <span><input type="number" name="maxLine" min="0" max="50" step="any" /> mm</span></label>
+                <small>Oltre questa larghezza si disegna il contorno.</small>
+                <label class="measure">Retinatura
+                  <select name="hatch">
+                    <option value="none">nessuna</option>
+                    <option value="lines">linee</option>
+                    <option value="cross">incrociata</option>
+                  </select>
+                </label>
+                <label class="measure">Passo del retino <span><input type="number" name="hatchStep" min="0.1" max="50" step="any" /> mm</span></label>
+                <label class="measure">Angolo del retino <span><input type="number" name="hatchAngle" min="-360" max="360" step="any" /> °</span></label>
+              </div>
+            </div>
+            <div class="field">
               <label class="check"><input type="checkbox" name="auto" checked /> Numero di colori automatico</label>
               <div class="slider">
                 <input type="range" name="colors" min="2" max="64" value="16" disabled aria-label="Numero massimo di colori" />
@@ -125,7 +144,7 @@
               <label class="check"><input type="checkbox" name="gradients" /> Sfumature</label>
               <small>Dove il colore cambia gradualmente. Senza, ogni forma ha un colore solo.</small>
             </div>
-            <small id="locked" hidden>Ritaglio, disegno su carta, colori, area minima e dettaglio ridividono l’immagine: per cambiarli elimina prima le modifiche a colori e forme.</small>
+            <small id="locked" hidden>Ritaglio, disegno su carta o per plotter, colori, area minima e dettaglio ridividono l’immagine: per cambiarli elimina prima le modifiche a colori e forme.</small>
             <div class="field">
               <label for="tolerance">Semplificazione delle curve</label>
               <div class="slider">

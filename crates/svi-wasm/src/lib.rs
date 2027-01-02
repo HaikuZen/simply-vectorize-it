@@ -1,6 +1,6 @@
 //! Binding WebAssembly di `svi-decode` e `svi-core`.
 
-use svi_core::{Crop, Drawing, Edits, Limits, Options, RgbaImage, Segmentation};
+use svi_core::{Crop, Drawing, Edits, Hatch, Limits, Options, Plotter, RgbaImage, Segmentation};
 use wasm_bindgen::prelude::*;
 
 fn fail(error: impl std::fmt::Display) -> JsError {
@@ -9,107 +9,210 @@ fn fail(error: impl std::fmt::Display) -> JsError {
 
 /// Parametri della conversione, con i valori predefiniti di `svi-core`.
 #[wasm_bindgen]
-pub struct Settings(Options);
+pub struct Settings {
+    options: Options,
+    /// Conservato anche quando il disegno non è per un plotter.
+    plotter: Plotter,
+}
 
 #[wasm_bindgen]
 impl Settings {
     #[wasm_bindgen(constructor)]
     #[allow(clippy::new_without_default)]
     pub fn new() -> Self {
-        Self(Options::default())
+        Self {
+            options: Options::default(),
+            plotter: Plotter::default(),
+        }
     }
 
     /// Numero massimo di colori; `undefined` lo stima dall'immagine.
     #[wasm_bindgen(getter)]
     pub fn colors(&self) -> Option<u16> {
-        self.0.colors
+        self.options.colors
     }
 
     #[wasm_bindgen(setter)]
     pub fn set_colors(&mut self, value: Option<u16>) {
-        self.0.colors = value;
+        self.options.colors = value;
     }
 
     #[wasm_bindgen(getter, js_name = minArea)]
     pub fn min_area(&self) -> u32 {
-        self.0.min_area
+        self.options.min_area
     }
 
     #[wasm_bindgen(setter, js_name = minArea)]
     pub fn set_min_area(&mut self, value: u32) {
-        self.0.min_area = value;
+        self.options.min_area = value;
     }
 
     /// Da 0 a 100; `undefined` lo sceglie dall'immagine.
     #[wasm_bindgen(getter)]
     pub fn detail(&self) -> Option<u8> {
-        self.0.detail
+        self.options.detail
     }
 
     #[wasm_bindgen(setter)]
     pub fn set_detail(&mut self, value: Option<u8>) {
-        self.0.detail = value;
+        self.options.detail = value;
     }
 
     #[wasm_bindgen(getter)]
     pub fn tolerance(&self) -> f64 {
-        self.0.tolerance
+        self.options.tolerance
     }
 
     #[wasm_bindgen(setter)]
     pub fn set_tolerance(&mut self, value: f64) {
-        self.0.tolerance = value;
+        self.options.tolerance = value;
     }
 
     #[wasm_bindgen(getter)]
     pub fn precision(&self) -> u8 {
-        self.0.precision
+        self.options.precision
     }
 
     #[wasm_bindgen(setter)]
     pub fn set_precision(&mut self, value: u8) {
-        self.0.precision = value;
+        self.options.precision = value;
     }
 
     #[wasm_bindgen(getter, js_name = groupByColor)]
     pub fn group_by_color(&self) -> bool {
-        self.0.group_by_color
+        self.options.group_by_color
     }
 
     #[wasm_bindgen(setter, js_name = groupByColor)]
     pub fn set_group_by_color(&mut self, value: bool) {
-        self.0.group_by_color = value;
+        self.options.group_by_color = value;
     }
 
     #[wasm_bindgen(getter, js_name = sealSeams)]
     pub fn seal_seams(&self) -> bool {
-        self.0.seal_seams
+        self.options.seal_seams
     }
 
     #[wasm_bindgen(setter, js_name = sealSeams)]
     pub fn set_seal_seams(&mut self, value: bool) {
-        self.0.seal_seams = value;
+        self.options.seal_seams = value;
     }
 
     #[wasm_bindgen(getter)]
     pub fn gradients(&self) -> bool {
-        self.0.gradients
+        self.options.gradients
     }
 
     #[wasm_bindgen(setter)]
     pub fn set_gradients(&mut self, value: bool) {
-        self.0.gradients = value;
+        self.options.gradients = value;
     }
 
     /// Foto di un disegno su carta.
     #[wasm_bindgen(getter)]
     pub fn paper(&self) -> bool {
-        self.0.paper
+        self.options.paper
     }
 
     #[wasm_bindgen(setter)]
     pub fn set_paper(&mut self, value: bool) {
-        self.0.paper = value;
+        self.options.paper = value;
+    }
+
+    /// Disegno a sole linee, per un plotter.
+    #[wasm_bindgen(getter)]
+    pub fn plotter(&self) -> bool {
+        self.options.plotter.is_some()
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_plotter(&mut self, value: bool) {
+        self.options.plotter = value.then_some(self.plotter);
+    }
+
+    /// Larghezza del disegno, in millimetri.
+    #[wasm_bindgen(getter, js_name = plotWidth)]
+    pub fn plot_width(&self) -> f64 {
+        self.plotter.width
+    }
+
+    #[wasm_bindgen(setter, js_name = plotWidth)]
+    pub fn set_plot_width(&mut self, value: f64) {
+        self.plotter.width = value;
+    }
+
+    /// Spessore della penna, in millimetri.
+    #[wasm_bindgen(getter)]
+    pub fn pen(&self) -> f64 {
+        self.plotter.pen
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_pen(&mut self, value: f64) {
+        self.plotter.pen = value;
+    }
+
+    /// Oltre questa larghezza una linea diventa un contorno.
+    #[wasm_bindgen(getter, js_name = maxLine)]
+    pub fn max_line(&self) -> f64 {
+        self.plotter.max_line
+    }
+
+    #[wasm_bindgen(setter, js_name = maxLine)]
+    pub fn set_max_line(&mut self, value: f64) {
+        self.plotter.max_line = value;
+    }
+
+    /// Retino: `none`, `lines` o `cross`.
+    #[wasm_bindgen(getter)]
+    pub fn hatch(&self) -> String {
+        match self.plotter.hatch {
+            Hatch::None => "none",
+            Hatch::Lines => "lines",
+            Hatch::Cross => "cross",
+        }
+        .into()
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_hatch(&mut self, value: &str) -> Result<(), JsError> {
+        self.plotter.hatch = match value {
+            "none" => Hatch::None,
+            "lines" => Hatch::Lines,
+            "cross" => Hatch::Cross,
+            _ => return Err(fail("retino sconosciuto")),
+        };
+        Ok(())
+    }
+
+    #[wasm_bindgen(getter, js_name = hatchStep)]
+    pub fn hatch_step(&self) -> f64 {
+        self.plotter.hatch_step
+    }
+
+    #[wasm_bindgen(setter, js_name = hatchStep)]
+    pub fn set_hatch_step(&mut self, value: f64) {
+        self.plotter.hatch_step = value;
+    }
+
+    #[wasm_bindgen(getter, js_name = hatchAngle)]
+    pub fn hatch_angle(&self) -> f64 {
+        self.plotter.hatch_angle
+    }
+
+    #[wasm_bindgen(setter, js_name = hatchAngle)]
+    pub fn set_hatch_angle(&mut self, value: f64) {
+        self.plotter.hatch_angle = value;
+    }
+}
+
+impl Settings {
+    /// I parametri per plotter valgono in qualunque ordine siano stati scritti.
+    fn options(&self) -> Options {
+        Options {
+            plotter: self.options.plotter.map(|_| self.plotter),
+            ..self.options.clone()
+        }
     }
 }
 
@@ -170,7 +273,7 @@ impl Picture {
 
     /// Divide in regioni; dei parametri usa colori, area minima, dettaglio e carta.
     pub fn segment(&self, settings: &Settings) -> Result<Parts, JsError> {
-        Segmentation::new(&self.0, &settings.0)
+        Segmentation::new(&self.0, &settings.options())
             .map(Parts)
             .map_err(fail)
     }
@@ -235,7 +338,10 @@ impl Parts {
                 .zip(colors.iter().copied())
                 .collect(),
         };
-        self.0.draw(&edits, &settings.0).map(Sketch).map_err(fail)
+        self.0
+            .draw(&edits, &settings.options())
+            .map(Sketch)
+            .map_err(fail)
     }
 }
 
@@ -252,5 +358,13 @@ impl Sketch {
     /// Per ogni regione di partenza, quella disegnata a cui appartiene.
     pub fn groups(&self) -> Vec<u32> {
         self.0.groups.clone()
+    }
+
+    /// Per un plotter: millimetri disegnati e a penna alzata, linee, segmenti e
+    /// penne; altrimenti `undefined`.
+    pub fn plot(&self) -> Option<Vec<f64>> {
+        let plot = self.0.plot?;
+        let counts = [plot.strokes, plot.segments, plot.pens].map(|n| n as f64);
+        Some([&[plot.drawn as f64, plot.travel as f64], &counts[..]].concat())
     }
 }

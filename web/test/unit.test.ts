@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { back, convex, move, swap, turned, wanted, whole } from "../src/crop.ts";
 import { areas, extents, History, nearby, NONE, parse, Sheet, toggle } from "../src/edits.ts";
-import { stats, svgName } from "../src/stats.ts";
+import { plotted, stats, svgName } from "../src/stats.ts";
 import { fit, MAX_SCALE, pan, zoom } from "../src/view.ts";
 
 const pane = { width: 400, height: 300 };
@@ -179,4 +179,9 @@ test("l'immagine intera e dritta non è un ritaglio", () => {
     corners: [0, 0, 200, 0, 200, 100, 0, 100],
     turns: 1,
   });
+});
+
+test("il lavoro del plotter si legge in metri", () => {
+  const plot = { drawn: 12345, travel: 90, strokes: 1, segments: 9, pens: 3 };
+  assert.equal(plotted(plot), "12,35 m di linee, 0,09 m a penna alzata, 1 alzata, 3 penne");
 });

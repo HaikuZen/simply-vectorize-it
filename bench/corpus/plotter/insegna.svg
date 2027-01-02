@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<rect width="200" height="200" fill="#fff"/>
+<path fill="#c0392b" fill-rule="evenodd" d="M16 48A32 32 0 1 1 80 48A32 32 0 1 1 16 48ZM32 48A16 16 0 1 1 64 48A16 16 0 1 1 32 48Z"/>
+<path fill="#1f4e8c" fill-rule="evenodd" d="M96 16H184V80H96ZM140 22L146.47 39.1L164.73 39.97L150.46 51.4L155.28 69.03L140 59L124.72 69.03L129.54 51.4L115.27 39.97L133.53 39.1Z"/>
+<path fill="#e3b23c" fill-rule="evenodd" d="M16 96H56V136H16Z"/>
+<path fill="#3b8f5a" fill-rule="evenodd" d="M56 96H96V136H56Z"/>
+<path fill="#7a4a8c" fill-rule="evenodd" d="M16 136H96V160H16Z"/>
+<path fill="#e07b39" fill-rule="evenodd" d="M116 118A16 16 0 1 1 148 118A16 16 0 1 1 116 118Z"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M132 134V184"/>
+<path fill="#3b8f5a" fill-rule="evenodd" d="M172 96C186 118 188 128 172 134 156 128 158 118 172 96Z"/>
+<path fill="#1d2026" fill-rule="evenodd" d="M20 172H60L70 184H10Z"/>
+<path fill="#c0392b" fill-rule="evenodd" d="M80 184L96 168 112 184Z"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" d="M150 150H188M150 160H188M150 170H188"/>
+<path fill="#b9c7d6" fill-rule="evenodd" d="M150 176H188V188H150Z"/>
+</svg>

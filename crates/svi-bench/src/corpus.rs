@@ -132,6 +132,15 @@ pub fn on_paper(root: &Path) -> Result<Vec<Drawing>> {
     drawings(&root.join("corpus/photo"))
 }
 
+/// Disegni da eseguire con un plotter: un'unità è un millimetro.
+pub fn to_plot(root: &Path) -> Result<Vec<Drawing>> {
+    drawings(&root.join("corpus/plotter"))
+}
+
+/// Lato e varianti dei disegni per il plotter.
+pub const PLOT_SIZE: u32 = 800;
+pub const PLOT_VARIANTS: [Variant; 2] = [Variant::Smooth, Variant::Jpeg(85)];
+
 fn drawings(dir: &Path) -> Result<Vec<Drawing>> {
     manifest(dir)?
         .into_iter()
@@ -181,9 +190,23 @@ pub fn tilted_id(image: &str, light: Light) -> String {
     format!("{image}-{}-sbieco", light.name())
 }
 
-/// Impronte dei pixel di ingresso di ogni caso sintetico e di ogni finta foto.
-pub fn hashes(drawings: &[Drawing], on_paper: &[Drawing]) -> Result<BTreeMap<String, String>> {
+/// Impronte dei pixel di ingresso di ogni caso sintetico, di ogni finta foto e
+/// di ogni disegno per il plotter.
+pub fn hashes(
+    drawings: &[Drawing],
+    on_paper: &[Drawing],
+    to_plot: &[Drawing],
+) -> Result<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
+    for drawing in to_plot {
+        for variant in PLOT_VARIANTS {
+            let image = drawing.input(PLOT_SIZE, variant)?;
+            out.insert(
+                case_id(&drawing.entry.id, PLOT_SIZE, variant),
+                hex_digest(image.pixels()),
+            );
+        }
+    }
     for drawing in on_paper {
         for light in Light::ALL {
             let image = drawing.photo(light)?;

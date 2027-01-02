@@ -17,6 +17,8 @@ use crate::topology::{Chain, OUTSIDE, Topology, Vertex};
 
 /// Lato massimo, in pixel, e campioni massimi di una forma da verificare.
 const MAX_SIDE: usize = 96;
+/// Parti in cui si divide un arco.
+const ARC_PARTS: u32 = 8;
 const MAX_SAMPLES: usize = 260;
 /// Coordinate che si possono cercare insieme: il costo cresce col cubo.
 const MAX_KNOBS: usize = 160;
@@ -258,7 +260,7 @@ impl Window {
                 clockwise,
                 ..
             } => {
-                for next in flatten(from, radii, angle, clockwise, to) {
+                for next in flatten(from, radii, angle, clockwise, to, ARC_PARTS) {
                     self.line(out, from, next, sign);
                     from = next;
                 }

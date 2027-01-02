@@ -3,7 +3,7 @@ import { back, type Corners, same, wanted, whole } from "./crop.ts";
 import { Cropper } from "./cropper.ts";
 import { Editor } from "./editor.ts";
 import type { Framed, Opened, Settings } from "./protocol.ts";
-import { fileSize, stats, svgName } from "./stats.ts";
+import { fileSize, plotted, stats, svgName } from "./stats.ts";
 import { center, CROP_MARGIN, fit, pan, type Size, type View, zoom } from "./view.ts";
 
 declare const VERSION: string;
@@ -281,12 +281,14 @@ async function convert(quiet = false): Promise<void> {
       "Conversione in corso…",
       converter.convert(read(), edits),
     );
-    const { svg, milliseconds, detail, onPaper } = converted;
+    const { svg, milliseconds, detail, onPaper, plot } = converted;
     const blob = new Blob([svg], { type: "image/svg+xml" });
     const url = URL.createObjectURL(blob);
     const next = new Image();
     next.alt = "";
     next.src = url;
+    // Il foglio del plotter: le sole linee sui quadretti non si leggono.
+    next.classList.toggle("sheet", plot !== null);
     // Il risultato precedente resta visibile finché il nuovo non è pronto.
     await next.decode().catch(() => {});
     if (current !== session) {
@@ -310,13 +312,18 @@ async function convert(quiet = false): Promise<void> {
     download.href = url;
     download.download = svgName(fileName);
     download.removeAttribute("aria-disabled");
-    const { shapes, nodes, colors, gradients } = stats(svg);
     element("result-info").textContent = fileSize(blob.size);
     if (quiet) return;
+    const time = `Convertita in ${number(milliseconds / 1000, 2)} s.`;
+    if (plot) {
+      say(`${plotted(plot)}. ${time}`);
+      return;
+    }
+    const { shapes, nodes, colors, gradients } = stats(svg);
     say(
       `${number(shapes)} forme, ${number(nodes)} nodi, ${number(colors)} colori` +
         (gradients ? `, ${number(gradients)} sfumature. ` : ". ") +
-        `Convertita in ${number(milliseconds / 1000, 2)} s.`,
+        time,
     );
   } catch (error) {
     if (current !== session || error instanceof Cancelled) return;
@@ -349,6 +356,14 @@ function read(): Settings {
     sealSeams: field("sealSeams").checked,
     gradients: field("gradients").checked,
     paper: field("paper").checked,
+    plotter: field("plotter").checked,
+    // Un campo vuoto vale NaN: il convertitore dice quali valori sono ammessi.
+    plotWidth: field("plotWidth").valueAsNumber,
+    pen: field("pen").valueAsNumber,
+    maxLine: field("maxLine").valueAsNumber,
+    hatchStep: field("hatchStep").valueAsNumber,
+    hatchAngle: field("hatchAngle").valueAsNumber,
+    hatch: field("hatch").value,
   };
 }
 
@@ -364,6 +379,9 @@ function fill(settings: Settings): void {
   field("sealSeams").checked = settings.sealSeams;
   field("gradients").checked = settings.gradients;
   field("paper").checked = settings.paper;
+  field("plotter").checked = settings.plotter;
+  for (const name of MEASURES) field(name).value = String(settings[name]);
+  field("hatch").value = settings.hatch;
   describe();
 }
 
@@ -377,7 +395,13 @@ function describe(): void {
   // Un disegno su carta ha solo inchiostri pieni.
   const paper = field("paper").checked;
   field("paper").disabled = locked;
-  field("gradients").disabled = paper;
+  const plotter = field("plotter").checked;
+  field("plotter").disabled = locked;
+  element("plotting").hidden = !plotter;
+  const hatched = field("hatch").value !== "none";
+  for (const name of ["hatchStep", "hatchAngle"]) field(name).disabled = !hatched;
+  field("gradients").disabled = paper || plotter;
+  for (const name of ["groupByColor", "sealSeams"]) field(name).disabled = plotter;
   field("autoDetail").disabled = locked || paper;
   field("detail").disabled = locked || paper || field("autoDetail").checked;
   element("locked").hidden = !locked;
@@ -404,7 +428,10 @@ const PAPER_NOTE = "Toglie luce, ombre e tavolo; restano pochi inchiostri sul bi
 const PAPER_UNUSED = "Senza effetto qui: il foglio non si riconosce.";
 
 /** Parametri che cambiano la segmentazione, e non solo il disegno. */
-const SEGMENTING = ["auto", "colors", "minArea", "autoDetail", "detail", "paper"];
+const SEGMENTING = ["auto", "colors", "minArea", "autoDetail", "detail", "paper", "plotter"];
+
+/** Misure del disegno per plotter. */
+const MEASURES = ["plotWidth", "pen", "maxLine", "hatchStep", "hatchAngle"] as const;
 
 form.addEventListener("input", ({ target }) => {
   if (image && SEGMENTING.includes((target as HTMLInputElement).name)) editor.reset(image);
@@ -416,9 +443,9 @@ form.addEventListener("input", ({ target }) => {
 form.addEventListener("reset", (event) => {
   event.preventDefault();
   if (!defaults) return;
-  const { colors, minArea, detail, paper } = editor.edited ? read() : defaults;
+  const { colors, minArea, detail, paper, plotter } = editor.edited ? read() : defaults;
   if (image && !editor.edited) editor.reset(image);
-  fill({ ...defaults, colors, minArea, detail, paper });
+  fill({ ...defaults, colors, minArea, detail, paper, plotter });
   clearTimeout(timer);
   void convert();
 });

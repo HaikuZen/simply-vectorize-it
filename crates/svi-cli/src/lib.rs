@@ -2,12 +2,14 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use svi_core::{Options, RgbaImage};
+use svi_core::{Drawing, Edits, Hatch, Options, Plotter, RgbaImage, Segmentation};
 pub use svi_decode::{Error, decode};
 
 /// Converte con il motore del progetto.
-pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<String, Error> {
-    svi_core::vectorize(image, options).map_err(|error| Error(error.to_string()))
+pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<Drawing, Error> {
+    Segmentation::new(image, options)
+        .and_then(|segmentation| segmentation.draw(&Edits::default(), options))
+        .map_err(|error| Error(error.to_string()))
 }
 
 /// Motori disponibili: quello del progetto e VTracer, come linea di base.
@@ -17,6 +19,10 @@ pub enum Engine {
     Svi,
     /// Lo stesso, per le foto di disegni su carta.
     SviPaper,
+    /// Sole linee per un plotter.
+    SviPlotter,
+    /// Sole linee, dalle foto di disegni su carta.
+    SviPaperPlotter,
     /// VTracer con la configurazione predefinita (livelli sovrapposti).
     Vtracer,
     /// VTracer predefinito, ma con confini condivisi tra regioni adiacenti.
@@ -29,9 +35,30 @@ impl Engine {
     /// Motori per le foto di disegni su carta.
     pub const PHOTO: [Self; 3] = [Self::Svi, Self::SviPaper, Self::Vtracer];
 
+    /// Motori che disegnano sole linee.
+    pub const PLOTTERS: [Self; 2] = [Self::SviPlotter, Self::SviPaperPlotter];
+
+    /// Dice se disegna sole linee, e con quali misure.
+    pub fn plotter(self) -> Option<Plotter> {
+        match self {
+            // Con il retino, che si misura a parte e non cambia le altre linee.
+            Self::SviPlotter => Some(Plotter {
+                hatch: Hatch::Lines,
+                ..Plotter::default()
+            }),
+            // Le linee più spesse di quei disegni arrivano a 1,8 mm.
+            Self::SviPaperPlotter => Some(Plotter {
+                max_line: 2.0,
+                hatch: Hatch::Lines,
+                ..Plotter::default()
+            }),
+            _ => None,
+        }
+    }
+
     /// Dice se un motore ha questo nome.
     pub fn named(name: &str) -> bool {
-        let mut known = Self::ALL.iter().chain(&Self::PHOTO);
+        let mut known = Self::ALL.iter().chain(&Self::PHOTO).chain(&Self::PLOTTERS);
         known.any(|engine| engine.name() == name)
     }
 
@@ -39,6 +66,8 @@ impl Engine {
         match self {
             Self::Svi => "svi",
             Self::SviPaper => "svi-carta",
+            Self::SviPlotter => "svi-plotter",
+            Self::SviPaperPlotter => "svi-carta-plotter",
             Self::Vtracer => "vtracer",
             Self::VtracerCutout => "vtracer-cutout",
         }
@@ -46,12 +75,13 @@ impl Engine {
 
     /// Converte con le impostazioni predefinite del motore.
     pub fn vectorize(self, image: &RgbaImage) -> Result<String, Error> {
-        if matches!(self, Self::Svi | Self::SviPaper) {
+        if !matches!(self, Self::Vtracer | Self::VtracerCutout) {
             let options = Options {
-                paper: self == Self::SviPaper,
+                paper: matches!(self, Self::SviPaper | Self::SviPaperPlotter),
+                plotter: self.plotter(),
                 ..Options::default()
             };
-            return vectorize(image, &options);
+            return vectorize(image, &options).map(|drawing| drawing.svg);
         }
         let mut config = vtracer::Config::default();
         if self == Self::VtracerCutout {

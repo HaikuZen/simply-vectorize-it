@@ -1,6 +1,8 @@
 // Conteggi sull'SVG prodotto da `svi-core`, con la stessa regola del benchmark:
 // un nodo per segmento, quattro per un cerchio.
 
+import type { Plot } from "./protocol.ts";
+
 export interface Stats {
   shapes: number;
   nodes: number;
@@ -35,6 +37,17 @@ export function stats(svg: string): Stats {
   const colors = new Set(Array.from(fills, ([, color, alpha]) => `${color}/${alpha ?? 1}`));
   const gradients = svg.match(/<(linear|radial)Gradient\b/g)?.length ?? 0;
   return { shapes, nodes, colors: colors.size, gradients };
+}
+
+/** Quanto lavoro richiede un disegno al plotter. */
+export function plotted({ drawn, travel, strokes, pens }: Plot): string {
+  const metres = (mm: number) => (mm / 1000).toLocaleString("it", { maximumFractionDigits: 2 });
+  const count = (n: number, one: string, many: string) =>
+    `${n.toLocaleString("it")} ${n === 1 ? one : many}`;
+  return (
+    `${metres(drawn)} m di linee, ${metres(travel)} m a penna alzata, ` +
+    `${count(strokes, "alzata", "alzate")}, ${count(pens, "penna", "penne")}`
+  );
 }
 
 /** Nome del file scaricato: quello di partenza con estensione `.svg`. */

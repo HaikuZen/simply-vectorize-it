@@ -7,6 +7,7 @@ import type {
   Framed,
   Opened,
   Parts as SentParts,
+  Plot,
   Request,
   Response,
   Settings,
@@ -44,6 +45,13 @@ function open(file: ArrayBuffer): Opened {
     sealSeams: settings.sealSeams,
     gradients: settings.gradients,
     paper: settings.paper,
+    plotter: settings.plotter,
+    plotWidth: settings.plotWidth,
+    pen: settings.pen,
+    maxLine: settings.maxLine,
+    hatch: settings.hatch,
+    hatchStep: settings.hatchStep,
+    hatchAngle: settings.hatchAngle,
   };
   settings.free();
   const sheet = original.sheet();
@@ -81,8 +89,16 @@ function convert(wanted: Settings, edits: Edits): Converted {
     settings.sealSeams = wanted.sealSeams;
     settings.gradients = wanted.gradients;
     settings.paper = wanted.paper;
+    settings.plotter = wanted.plotter;
+    settings.plotWidth = wanted.plotWidth;
+    settings.pen = wanted.pen;
+    settings.maxLine = wanted.maxLine;
+    settings.hatch = wanted.hatch;
+    settings.hatchStep = wanted.hatchStep;
+    settings.hatchAngle = wanted.hatchAngle;
     const start = performance.now();
-    const key = `${wanted.colors}/${wanted.minArea}/${wanted.detail}/${wanted.paper}`;
+    const { colors, minArea, paper, plotter } = wanted;
+    const key = [colors, minArea, wanted.detail, paper, plotter].join("/");
     const fresh = !parts || key !== partsKey;
     if (!parts || fresh) {
       forgetParts();
@@ -97,6 +113,7 @@ function convert(wanted: Settings, edits: Edits): Converted {
     );
     const svg = sketch.svg();
     const groups = sketch.groups() as Converted["groups"];
+    const plot = measures(sketch.plot());
     sketch.free();
     const milliseconds = performance.now() - start;
     const sent = fresh
@@ -108,10 +125,16 @@ function convert(wanted: Settings, edits: Edits): Converted {
         } as SentParts)
       : undefined;
     const detail = parts.detail() ?? null;
-    return { svg, milliseconds, detail, onPaper: parts.onPaper(), parts: sent, groups };
+    return { svg, milliseconds, detail, onPaper: parts.onPaper(), parts: sent, groups, plot };
   } finally {
     settings.free();
   }
+}
+
+function measures(values: Float64Array | undefined): Plot | null {
+  if (!values) return null;
+  const [drawn = 0, travel = 0, strokes = 0, segments = 0, pens = 0] = values;
+  return { drawn, travel, strokes, segments, pens };
 }
 
 self.addEventListener("message", ({ data }: MessageEvent<Request>) => {

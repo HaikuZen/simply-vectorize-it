@@ -1,0 +1,36 @@
+{
+  "immagini": [
+    {
+      "id": "larghezze",
+      "file": "larghezze.svg",
+      "categoria": "plotter",
+      "descrizione": "Tratti di larghezza nota attorno a 1,5 mm, incroci, angoli e punti",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "insegna",
+      "file": "insegna.svg",
+      "categoria": "plotter",
+      "descrizione": "Zone piene con fori, confini comuni, manici e punte",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "mappa",
+      "file": "mappa.svg",
+      "categoria": "plotter",
+      "descrizione": "Strade che si incrociano ad angolo acuto, lago ed edifici; solo verifica",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "fiore",
+      "file": "fiore.svg",
+      "categoria": "plotter",
+      "descrizione": "Petali con contorno, stelo largo e nervature chiare; solo verifica",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    }
+  ]
+}

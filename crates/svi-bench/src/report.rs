@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use crate::Result;
 use crate::corpus::{SIZES, Variant};
+use crate::metrics::plot::PlotQuality;
 use crate::metrics::{contour, mean, percentile};
 use crate::run::{CaseResult, Quality, TILTED};
 
@@ -62,7 +63,15 @@ fn table(out: &mut String, groups: &[(String, Vec<&CaseResult>)]) {
     out.push('\n');
 }
 
-pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<String> {
+pub fn markdown(all: &[CaseResult], quick: bool, repeats: usize) -> Result<String> {
+    let (plotted, results): (Vec<&CaseResult>, Vec<&CaseResult>) = all.iter().partition(|r| {
+        let engine = svi_cli::Engine::PLOTTERS
+            .iter()
+            .find(|e| e.name() == r.engine);
+        engine.is_some()
+    });
+    let results: Vec<CaseResult> = results.into_iter().cloned().collect();
+    let results = &results[..];
     let engines: BTreeSet<&str> = results.iter().map(|r| r.engine.as_str()).collect();
     let (synthetic, others): (Vec<&CaseResult>, Vec<&CaseResult>) =
         results.iter().partition(|r| r.size.is_some());
@@ -80,7 +89,7 @@ pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<S
         engines.iter().copied().collect::<Vec<_>>().join(", "),
     );
 
-    let failures: Vec<_> = results.iter().filter(|r| r.error.is_some()).collect();
+    let failures: Vec<_> = all.iter().filter(|r| r.error.is_some()).collect();
     if !failures.is_empty() {
         let _ = writeln!(out, "## Conversioni fallite\n\nEscluse dalle medie.\n");
         for r in failures {
@@ -182,6 +191,10 @@ pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<S
         table(&mut out, &groups);
     }
 
+    if !plotted.is_empty() {
+        plots(&mut out, &plotted);
+    }
+
     if !real.is_empty() {
         out.push_str("## Immagini reali\n\nManca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono all'immagine di ingresso, artefatti JPEG compresi.\n\n");
         let groups: Vec<_> = real
@@ -195,6 +208,47 @@ pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<S
     paired(&mut out, results, &engines);
     precision(&mut out)?;
     Ok(out)
+}
+
+/// Disegni a sole linee, in millimetri.
+fn plots(out: &mut String, cases: &[&CaseResult]) {
+    out.push_str("## Disegni per plotter\n\nSole linee, su 200 mm di larghezza con una penna da 0,5 mm. Le distanze sono dalle linee centrali e dai contorni originali, in mm; tra parentesi la parte oltre 0,5 mm. Linee e segmenti dell'originale tra parentesi.\n\n| | Linee perse | Linee spurie | Lunghezza % | Linee | Segmenti | Retino, m (fuori %) | Tempo, ms |\n| --- | --: | --: | --: | --: | --: | --: | --: |\n");
+    let mut line = |label: &str, cases: &[&CaseResult]| {
+        let avg = |f: fn(&PlotQuality) -> Option<f64>| {
+            let values: Vec<f64> = cases.iter().filter_map(|c| f(c.plot.as_ref()?)).collect();
+            mean(&values)
+        };
+        let mut times: Vec<f64> = cases.iter().filter_map(|c| c.time_ms).collect();
+        let _ = writeln!(
+            out,
+            "| {label} | {}{} | {}{} | {} | {} ({}) | {} ({}) | {}{} | {} |",
+            number(avg(|q| q.missing_mean), 3),
+            percent(avg(|q| q.missing_share)),
+            number(avg(|q| q.spurious_mean), 3),
+            percent(avg(|q| q.spurious_share)),
+            number(avg(|q| Some(q.length_ratio * 100.0)), 1),
+            number(avg(|q| Some(q.strokes)), 0),
+            number(avg(|q| Some(q.reference_strokes)), 0),
+            number(avg(|q| Some(q.segments)), 0),
+            number(avg(|q| Some(q.reference_segments)), 0),
+            number(avg(|q| q.hatch.map(|v| v / 1e3)), 2),
+            percent(avg(|q| q.hatch_outside)),
+            number(percentile(&mut times, 0.5), 0),
+        );
+    };
+    let engines: BTreeSet<&str> = cases.iter().map(|r| r.engine.as_str()).collect();
+    for engine in engines {
+        let own: Vec<&CaseResult> = cases
+            .iter()
+            .copied()
+            .filter(|r| r.engine == engine)
+            .collect();
+        line(&format!("**{engine}**"), &own);
+        for case in own {
+            line(&case.case, &[case]);
+        }
+    }
+    out.push('\n');
 }
 
 fn worst(out: &mut String, mut cases: Vec<&CaseResult>) {
@@ -307,9 +361,13 @@ pub fn differences(
         };
         common += 1;
         let label = format!("{} · {}", new.engine, new.case);
-        match (&old.quality, &new.quality) {
+        let values = |r: &CaseResult| -> Option<Vec<(&'static str, Option<f64>)>> {
+            let plot = r.plot.as_ref().map(|q| q.fields().to_vec());
+            r.quality.as_ref().map(|q| q.fields().to_vec()).or(plot)
+        };
+        match (values(old), values(new)) {
             (Some(old), Some(new)) => {
-                for ((name, a), (_, b)) in old.fields().into_iter().zip(new.fields()) {
+                for ((name, a), (_, b)) in old.into_iter().zip(new) {
                     let same = match (a, b) {
                         (Some(a), Some(b)) => (a - b).abs() <= tolerance * a.abs().max(0.1),
                         (a, b) => a == b,

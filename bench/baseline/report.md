@@ -276,6 +276,39 @@ Raddrizzate con gli angoli giusti, poi convertite. La seconda riga è la media d
 | vaso-finestra-sbieco | 1 | 4,42 | 20,43 | 10,35 | 0,00 | 0,9284 | 0,00 | 0,373 (4,9%) | 0,237 (0,1%) | 41717 | 6788 | 0,0 | 0,0 |
 | vaso-lampada-sbieco | 1 | 5,27 | 26,62 | 12,35 | 0,00 | 0,9098 | 0,00 | 0,306 (3,6%) | 0,211 (0,1%) | 33115 | 4491 | 0,0 | 0,0 |
 
+## Disegni per plotter
+
+Sole linee, su 200 mm di larghezza con una penna da 0,5 mm. Le distanze sono dalle linee centrali e dai contorni originali, in mm; tra parentesi la parte oltre 0,5 mm. Linee e segmenti dell'originale tra parentesi.
+
+| | Linee perse | Linee spurie | Lunghezza % | Linee | Segmenti | Retino, m (fuori %) | Tempo, ms |
+| --- | --: | --: | --: | --: | --: | --: | --: |
+| **svi-carta-plotter** | 0,061 (1,0%) | 0,061 (1,2%) | 97,4 | 105 (91) | 256 (276) | 1,39 (0,0%) | 829 |
+| appunti-finestra | 0,064 (0,2%) | 0,055 (0,0%) | 92,4 | 212 (185) | 591 (803) | – | 1048 |
+| appunti-lampada | 0,061 (0,2%) | 0,052 (0,0%) | 92,5 | 212 (185) | 601 (803) | – | 1087 |
+| barca-finestra | 0,051 (0,1%) | 0,050 (0,0%) | 99,3 | 87 (79) | 251 (272) | – | 1043 |
+| barca-lampada | 0,050 (0,0%) | 0,051 (0,2%) | 99,3 | 94 (79) | 244 (272) | – | 1049 |
+| casa-finestra | 0,090 (5,3%) | 0,095 (6,0%) | 100,5 | 101 (79) | 195 (100) | 1,04 (0,1%) | 817 |
+| casa-lampada | 0,089 (5,3%) | 0,096 (6,1%) | 100,6 | 104 (79) | 203 (100) | 0,98 (0,1%) | 829 |
+| foglie-finestra | 0,053 (0,2%) | 0,061 (1,2%) | 99,3 | 69 (61) | 164 (67) | 1,75 (0,0%) | 758 |
+| foglie-lampada | 0,055 (0,2%) | 0,062 (1,0%) | 99,5 | 71 (61) | 178 (67) | 1,73 (0,0%) | 763 |
+| gatto-finestra | 0,043 (0,0%) | 0,045 (0,2%) | 100,0 | 70 (69) | 109 (89) | 0,41 (0,0%) | 664 |
+| gatto-lampada | 0,045 (0,0%) | 0,046 (0,1%) | 99,9 | 69 (69) | 107 (89) | 0,41 (0,0%) | 683 |
+| mela-finestra | 0,059 (0,5%) | 0,049 (0,0%) | 95,6 | 74 (55) | 168 (181) | – | 880 |
+| mela-lampada | 0,061 (0,5%) | 0,050 (0,0%) | 95,3 | 73 (55) | 176 (181) | – | 880 |
+| ricetta-finestra | 0,061 (0,1%) | 0,056 (0,4%) | 92,5 | 178 (158) | 476 (648) | – | 921 |
+| ricetta-lampada | 0,060 (0,2%) | 0,055 (0,3%) | 92,5 | 171 (158) | 447 (648) | – | 917 |
+| tazza-finestra | 0,069 (1,5%) | 0,077 (2,2%) | 99,3 | 48 (43) | 101 (52) | 2,40 (0,0%) | 796 |
+| tazza-lampada | 0,067 (1,4%) | 0,073 (1,8%) | 98,9 | 45 (43) | 88 (52) | 2,39 (0,0%) | 737 |
+| **svi-plotter** | 0,045 (0,1%) | 0,045 (0,3%) | 97,6 | 35 (23) | 108 (94) | 2,83 (0,2%) | 610 |
+| fiore@800-aa | 0,054 (0,1%) | 0,058 (1,3%) | 97,9 | 62 (16) | 176 (70) | 2,26 (0,0%) | 601 |
+| fiore@800-jpeg85 | 0,062 (0,4%) | 0,059 (1,0%) | 95,5 | 44 (16) | 126 (70) | 2,31 (0,0%) | 814 |
+| insegna@800-aa | 0,023 (0,0%) | 0,025 (0,0%) | 94,0 | 18 (16) | 61 (55) | 6,90 (0,0%) | 639 |
+| insegna@800-jpeg85 | 0,033 (0,0%) | 0,031 (0,0%) | 94,0 | 18 (16) | 57 (55) | 6,91 (0,0%) | 854 |
+| larghezze@800-aa | 0,049 (0,0%) | 0,049 (0,0%) | 99,8 | 44 (39) | 127 (173) | 0,99 (0,5%) | 515 |
+| larghezze@800-jpeg85 | 0,051 (0,0%) | 0,052 (0,1%) | 99,9 | 49 (39) | 146 (173) | 1,00 (0,8%) | 630 |
+| mappa@800-aa | 0,043 (0,0%) | 0,043 (0,0%) | 99,9 | 23 (21) | 84 (76) | 1,13 (0,0%) | 500 |
+| mappa@800-jpeg85 | 0,042 (0,0%) | 0,042 (0,0%) | 99,9 | 23 (21) | 84 (76) | 1,13 (0,0%) | 610 |
+
 ## Immagini reali
 
 Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono all'immagine di ingresso, artefatti JPEG compresi.
@@ -333,21 +366,21 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
-| svi | 48 px | 1,7 | 10,4 | 0,3 |
-| svi | 128 px | 6,2 | 50,5 | 1,7 |
-| svi | 256 px | 18,7 | 127,4 | 6,8 |
-| svi | 512 px | 69,5 | 219,2 | 25,4 |
-| svi | reali | 949,5 | 1997,9 | 69,8 |
+| svi | 48 px | 1,6 | 10,3 | 0,3 |
+| svi | 128 px | 6,2 | 49,9 | 1,7 |
+| svi | 256 px | 18,8 | 126,8 | 6,8 |
+| svi | 512 px | 69,8 | 221,0 | 25,4 |
+| svi | reali | 911,0 | 1951,7 | 69,8 |
 | vtracer | 48 px | 0,7 | 2,6 | 0,8 |
-| vtracer | 128 px | 2,3 | 15,5 | 3,2 |
-| vtracer | 256 px | 6,7 | 49,3 | 6,9 |
-| vtracer | 512 px | 22,4 | 155,5 | 27,3 |
-| vtracer | reali | 786,0 | 8004,5 | 200,4 |
-| vtracer-cutout | 48 px | 0,7 | 2,1 | 0,8 |
+| vtracer | 128 px | 2,3 | 15,9 | 3,2 |
+| vtracer | 256 px | 6,7 | 49,6 | 6,9 |
+| vtracer | 512 px | 22,3 | 154,6 | 27,3 |
+| vtracer | reali | 791,7 | 3992,4 | 200,4 |
+| vtracer-cutout | 48 px | 0,7 | 2,2 | 0,8 |
 | vtracer-cutout | 128 px | 2,3 | 12,9 | 3,2 |
-| vtracer-cutout | 256 px | 6,8 | 44,4 | 6,9 |
-| vtracer-cutout | 512 px | 22,7 | 162,7 | 27,3 |
-| vtracer-cutout | reali | 703,6 | 6438,0 | 200,4 |
+| vtracer-cutout | 256 px | 6,7 | 44,6 | 6,9 |
+| vtracer-cutout | 512 px | 22,3 | 151,5 | 27,3 |
+| vtracer-cutout | reali | 712,9 | 3871,4 | 200,4 |
 
 ## Precisione della distanza dei contorni
 

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<rect width="200" height="200" fill="#fff"/>
+<path fill="#8fc1e3" fill-rule="evenodd" d="M120 20C150 12 184 24 180 50 176 72 150 66 138 76 124 88 104 70 108 48 110 34 112 24 120 20ZM140 40C148 36 156 40 154 47 150 54 138 52 137 47Z"/>
+<path fill="none" stroke="#555b66" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" d="M10 30C50 40 70 90 110 110S170 150 192 190"/>
+<path fill="none" stroke="#555b66" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M8 120C50 116 90 112 190 96"/>
+<path fill="none" stroke="#555b66" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M30 10C36 60 44 130 30 192"/>
+<path fill="none" stroke="#555b66" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" d="M62 192C70 150 96 130 104 106"/>
+<path fill="none" stroke="#555b66" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" d="M10 170L120 150 188 156"/>
+<path fill="none" stroke="#b5651d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M84 90L96 20"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M44 128h8v6h-8Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M56 128h6v6h-6Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M44 138h10v7h-10Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M58 140h5v9h-5Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M120 122h9v6h-9Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M134 114h7v7h-7Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M150 112h10v8h-10Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M150 168h12v8h-12Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M132 166h10v10h-10Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M12 40h7v10h-7Z"/>
+<path fill="#a6483c" fill-rule="evenodd" d="M12 60h9v8h-9Z"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" d="M13 182A7 7 0 1 1 27 182A7 7 0 1 1 13 182Z"/>
+<path fill="#1d2026" fill-rule="evenodd" d="M20 176L22 182 20 188 18 182Z"/>
+</svg>

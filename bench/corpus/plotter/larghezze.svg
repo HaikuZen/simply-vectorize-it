@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<rect width="200" height="200" fill="#fff"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round" d="M14 14H70C80 14 84 18 94 18"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" d="M14 22H70C80 22 84 26 94 26"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M14 30H70C80 30 84 34 94 34"/>
+<path fill="none" stroke="#1d2026" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" d="M14 38H70C80 38 84 42 94 42"/>
+<path fill="none" stroke="#1d2026" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" d="M14 46H70C80 46 84 50 94 50"/>
+<path fill="none" stroke="#1d2026" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M14 54H70C80 54 84 58 94 58"/>
+<path fill="none" stroke="#1d2026" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M14 62H70C80 62 84 66 94 66"/>
+<path fill="none" stroke="#1d2026" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M14 70H70C80 70 84 74 94 74"/>
+<path fill="none" stroke="#1d2026" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" d="M14 78H70C80 78 84 82 94 82"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" d="M110 14L140 44M140 14L110 44"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" d="M150 14H186M168 14V44"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M112 56H140V84H112Z"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" d="M154 70A14 14 0 1 1 182 70A14 14 0 1 1 154 70Z"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" d="M168 59L170.65 66.36L178.46 66.6L172.28 71.39L174.47 78.9L168 74.5L161.53 78.9L163.72 71.39L157.54 66.6L165.35 66.36Z"/>
+<path fill="none" stroke="#1d2026" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" d="M14 100C30 84 46 116 62 100S94 84 110 100 142 116 158 100"/>
+<path fill="none" stroke="#b03a2e" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" d="M118 92L150 124M126 126L158 94"/>
+<path fill="none" stroke="#2c5d8a" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round" d="M14 124H74M14 132H74M14 140H74M22 118V146M34 118V146M46 118V146M58 118V146"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M88 146L100 116 112 146M92.5 136H107.5"/>
+<path fill="none" stroke="#1d2026" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" d="M14 160L60 168M14 172L60 166"/>
+<path fill="none" stroke="#1d2026" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" d="M76 158C76 150 90 150 90 158S76 170 76 178H92"/>
+<path fill="none" stroke="#1d2026" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" d="M100 158V178M100 164C104 156 112 156 112 164V178"/>
+<path fill="#1d2026" fill-rule="evenodd" d="M127.5 166A0.5 0.5 0 1 1 128.5 166A0.5 0.5 0 1 1 127.5 166ZM135.2 166A0.8 0.8 0 1 1 136.8 166A0.8 0.8 0 1 1 135.2 166ZM142.8 166A1.2 1.2 0 1 1 145.2 166A1.2 1.2 0 1 1 142.8 166ZM150 166A2 2 0 1 1 154 166A2 2 0 1 1 150 166ZM157 166A3 3 0 1 1 163 166A3 3 0 1 1 157 166Z"/>
+<path fill="none" stroke="#b03a2e" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M126 180C140 172 150 188 164 180S184 176 188 182"/>
+</svg>

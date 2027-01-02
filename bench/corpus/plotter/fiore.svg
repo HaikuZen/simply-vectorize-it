@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+<rect width="200" height="200" fill="#fff"/>
+<path fill="#f0a6b8" fill-rule="evenodd" d="M97 57C82 48 84 26 100 20 116 26 118 48 103 57Z"/>
+<path fill="#d9587a" fill-rule="evenodd" d="M108.29 59.55C105.98 42.21 124.42 30.06 139.09 38.83 144.38 55.08 128.42 70.36 112.03 64.24Z"/>
+<path fill="#f0a6b8" fill-rule="evenodd" d="M113.34 69.97C125.45 57.35 146.46 64.19 148.75 81.13 139.34 95.39 117.44 92.44 112.01 75.82Z"/>
+<path fill="#d9587a" fill-rule="evenodd" d="M108.34 80.41C125.76 82.01 133.51 102.7 121.69 115.05 104.68 116.58 93.33 97.63 102.94 83.01Z"/>
+<path fill="#f0a6b8" fill-rule="evenodd" d="M97.06 83.01C106.67 97.63 95.32 116.58 78.31 115.05 66.49 102.7 74.24 82.01 91.66 80.41Z"/>
+<path fill="#d9587a" fill-rule="evenodd" d="M87.99 75.82C82.56 92.44 60.66 95.39 51.25 81.13 53.54 64.19 74.55 57.35 86.66 69.97Z"/>
+<path fill="#f0a6b8" fill-rule="evenodd" d="M87.97 64.24C71.58 70.36 55.62 55.08 60.91 38.83 75.58 30.06 94.02 42.21 91.71 59.55Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M97 57C82 48 84 26 100 20 116 26 118 48 103 57Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M108.29 59.55C105.98 42.21 124.42 30.06 139.09 38.83 144.38 55.08 128.42 70.36 112.03 64.24Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M113.34 69.97C125.45 57.35 146.46 64.19 148.75 81.13 139.34 95.39 117.44 92.44 112.01 75.82Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M108.34 80.41C125.76 82.01 133.51 102.7 121.69 115.05 104.68 116.58 93.33 97.63 102.94 83.01Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M97.06 83.01C106.67 97.63 95.32 116.58 78.31 115.05 66.49 102.7 74.24 82.01 91.66 80.41Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M87.99 75.82C82.56 92.44 60.66 95.39 51.25 81.13 53.54 64.19 74.55 57.35 86.66 69.97Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M87.97 64.24C71.58 70.36 55.62 55.08 60.91 38.83 75.58 30.06 94.02 42.21 91.71 59.55Z"/>
+<path fill="#e0a526" fill-rule="evenodd" d="M87 70A13 13 0 1 1 113 70A13 13 0 1 1 87 70Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" d="M87 70A13 13 0 1 1 113 70A13 13 0 1 1 87 70Z"/>
+<path fill="none" stroke="#3a1f2b" stroke-width="0.5" stroke-linecap="round" stroke-linejoin="round" d="M94 66C97 62 103 62 106 66M94 74C97 78 103 78 106 74"/>
+<path fill="none" stroke="#2f7d4f" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M100 122C102 144 96 166 100 192"/>
+<path fill="#2f7d4f" fill-rule="evenodd" d="M103 168C120 146 150 142 168 152 156 174 126 182 103 168Z"/>
+<path fill="none" stroke="#ffffff" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" d="M112 166L160 154M124 163L130 154M136 160L143 151M126 162.5L136 169M140 159L149 164"/>
+<path fill="none" stroke="#2f7d4f" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" d="M97 178C80 160 52 158 34 168 48 188 76 192 97 178ZM97 178C78 172 56 168 34 168M78 173L70 164M62 169L54 162M78 173L68 182M60 169L52 178"/>
+</svg>

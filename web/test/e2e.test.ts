@@ -294,6 +294,57 @@ test("la foto di un disegno su carta perde luce e tavolo", async () => {
   clean();
 });
 
+test("un disegno per plotter ha sole linee, come da riga di comando", async () => {
+  // `fill` non svuota i campi numerici nel Firefox normale.
+  const write = (name: string, value: string) =>
+    page.locator(`[name=${name}]`).evaluate((input: HTMLInputElement, value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, value);
+  await open("vela.bmp", flag);
+  await page.waitForSelector('#download[download="vela.svg"]');
+  assert.ok(await page.isHidden("[name=plotWidth]"));
+  await page.check("[name=plotter]");
+  // Due fasce da 66,7 × 133,3 mm: il bianco in mezzo è la carta.
+  await status(/^0,8 m di linee, .* 2 alzate, 2 penne\. Convertita/);
+  assert.ok(await page.isDisabled("[name=gradients]"));
+  assert.ok(await page.isDisabled("[name=hatchStep]"));
+  await page.selectOption("[name=hatch]", "lines");
+  await status(/^\d{2},.* m di linee/);
+  await write("plotWidth", "90");
+  await write("pen", "0.3");
+  await status(/^[1-9],.* m di linee/);
+  const { svg } = await download();
+  assert.match(svg, /width="90mm" height="60mm"/);
+  const folder = mkdtempSync(join(tmpdir(), "svi-"));
+  try {
+    const [from, to] = [join(folder, "a.bmp"), join(folder, "a.svg")];
+    writeFileSync(from, flag);
+    const options = ["--plotter", "--hatch", "lines", "--width-mm", "90", "--pen", "0.3"];
+    execFileSync(join(root, "target/release/svi"), ["convert", from, to, ...options]);
+    assert.equal(svg, readFileSync(to, "utf8"));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+  // Una fascia resa trasparente non si disegna.
+  const shown = (await page.locator("#result img").boundingBox())!;
+  await page.mouse.click(shown.x + 0.15 * shown.width, shown.y + 0.5 * shown.height);
+  await page.click("#whole");
+  await page.click("#clear");
+  await status(/ 1 penna\. /);
+  await page.click("#undo");
+  await status(/ 2 penne\. /);
+  // Una misura non ammessa è un errore, non un disegno diverso.
+  await write("pen", "");
+  await status(/spessore della penna va da 0,05 a 5 mm/);
+  assert.equal(problems.splice(0).length, 1);
+  await write("pen", "0.5");
+  await converted();
+  await page.uncheck("[name=plotter]");
+  await status(/3 forme/);
+  clean();
+});
+
 test("un tratteggio fitto si modifica come ogni altro disegno", async () => {
   // Un reticolo fitto e, sotto, una barra piena: le etichette hanno lati doppi.
   const hatched = bmp(240, 200, (x, y) => {

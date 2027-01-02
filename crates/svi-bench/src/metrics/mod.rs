@@ -5,6 +5,7 @@ pub mod color;
 pub mod contour;
 pub mod coverage;
 pub mod nodes;
+pub mod plot;
 pub mod ssim;
 
 /// Salto minimo tra pixel vicini (su 255) perché ci sia un contorno visibile.

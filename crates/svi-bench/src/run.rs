@@ -9,12 +9,13 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use svi_cli::Engine;
-use svi_core::{Crop, Limits, RgbaImage};
+use svi_core::{Crop, Limits, Plotter, RgbaImage};
 
 use crate::Result;
 use crate::alloc::peak_during;
 use crate::corpus::{self, Drawing, Variant, case_id};
 use crate::metrics::contour::{self, Contours, Direction};
+use crate::metrics::plot::{PlotQuality, Reference};
 use crate::metrics::{banding, color, coverage, nodes, ssim};
 use crate::photo::{self, Light};
 use crate::raster::{Raster, Vector};
@@ -37,6 +38,9 @@ pub struct CaseResult {
     pub variant: String,
     /// Metriche di qualità; `None` se la conversione è fallita.
     pub quality: Option<Quality>,
+    /// Solo per i motori che disegnano linee, al posto di `quality`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plot: Option<PlotQuality>,
     pub error: Option<String>,
     /// Assenti per gli SVG prodotti da motori esterni.
     pub time_ms: Option<f64>,
@@ -91,6 +95,9 @@ impl Quality {
     }
 }
 
+/// Disegni a tratteggio fitto: un plotter non ne distingue le linee.
+const CROWDED: [&str; 4] = ["tratteggio", "colline", "sfera", "vaso"];
+
 /// Categoria delle finte foto di sbieco.
 pub const TILTED: &str = "sbieco";
 
@@ -102,11 +109,37 @@ enum Subject<'a> {
         on_white: bool,
     },
     Real(&'a RgbaImage),
+    /// Un disegno da eseguire con un plotter.
+    Plot(&'a Drawing, Plotter),
 }
 
 struct Unit<'a> {
     subject: Subject<'a>,
     jobs: Vec<(CaseResult, String)>,
+}
+
+/// Riferimento di un gruppo di casi.
+enum Yardstick {
+    Shapes(Box<Truth>),
+    Lines(Box<Reference>),
+}
+
+impl Yardstick {
+    fn new(subject: &Subject) -> Result<Self> {
+        if let Subject::Plot(drawing, plotter) = subject {
+            let reference = Reference::new(&drawing.vector, plotter.width, plotter.max_line)?;
+            return Ok(Self::Lines(Box::new(reference)));
+        }
+        Ok(Self::Shapes(Box::new(Truth::new(subject)?)))
+    }
+
+    fn measure(&self, case: &mut CaseResult, svg: &str) -> Result<()> {
+        match self {
+            Self::Shapes(truth) => case.quality = Some(truth.measure(svg)?),
+            Self::Lines(reference) => case.plot = Some(reference.measure(svg)?),
+        }
+        Ok(())
+    }
 }
 
 /// Riferimento già rasterizzato, condiviso dai casi di un gruppo.
@@ -157,6 +190,7 @@ impl Truth {
                     raster,
                 })
             }
+            Subject::Plot(..) => Err("le linee si misurano con `Reference`".into()),
         }
     }
 
@@ -298,6 +332,7 @@ impl Runner {
 
 pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
     let drawings = corpus::synthetic(root)?;
+    let to_plot = corpus::to_plot(root)?;
     let (real, on_paper) = if settings.quick {
         (Vec::new(), Vec::new())
     } else {
@@ -323,6 +358,7 @@ pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
         size,
         variant: variant.to_owned(),
         quality: None,
+        plot: None,
         error: None,
         time_ms: None,
         peak_mib: None,
@@ -380,6 +416,33 @@ pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
             jobs,
         });
     }
+    let plotted = |engine: Engine| engine.plotter().unwrap_or_default();
+    for drawing in &to_plot {
+        let mut jobs = Vec::new();
+        for variant in corpus::PLOT_VARIANTS {
+            let size = corpus::PLOT_SIZE;
+            let id = case_id(&drawing.entry.id, size, variant);
+            let case = case(&drawing.entry, id, None, &variant.name());
+            let input = drawing.input(size, variant)?;
+            jobs.extend(runner.convert(&[Engine::SviPlotter], &case, &input));
+        }
+        let subject = Subject::Plot(drawing, plotted(Engine::SviPlotter));
+        units.push(Unit { subject, jobs });
+    }
+    for drawing in on_paper
+        .iter()
+        .filter(|d| !CROWDED.contains(&d.entry.id.as_str()))
+    {
+        let mut jobs = Vec::new();
+        for light in Light::ALL {
+            let id = corpus::photo_id(&drawing.entry.id, light);
+            let case = case(&drawing.entry, id, None, light.name());
+            let input = drawing.photo(light)?;
+            jobs.extend(runner.convert(&[Engine::SviPaperPlotter], &case, &input));
+        }
+        let subject = Subject::Plot(drawing, plotted(Engine::SviPaperPlotter));
+        units.push(Unit { subject, jobs });
+    }
     for (entry, image) in &real {
         let case = case(entry, entry.id.clone(), None, "originale");
         let jobs = runner.convert(&Engine::ALL, &case, image);
@@ -410,16 +473,13 @@ fn measure_all(units: &[Unit]) -> Result<Vec<CaseResult>> {
             .map(|_| {
                 scope.spawn(|| -> Result<()> {
                     while let Some(unit) = units.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let truth = Truth::new(&unit.subject)?;
+                        let yardstick = Yardstick::new(&unit.subject)?;
                         for (case, svg) in &unit.jobs {
                             let mut case = case.clone();
-                            if case.error.is_none() {
-                                match truth.measure(svg) {
-                                    Ok(quality) => case.quality = Some(quality),
-                                    Err(error) => {
-                                        case.error = Some(format!("SVG non valido: {error}"));
-                                    }
-                                }
+                            if case.error.is_none()
+                                && let Err(error) = yardstick.measure(&mut case, svg)
+                            {
+                                case.error = Some(format!("SVG non valido: {error}"));
                             }
                             results.lock().map_err(|_| "calcolo interrotto")?.push(case);
                         }

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use svi_cli::{Engine, Error, decode, vectorize};
-use svi_core::{Crop, Limits, Options, RgbaImage};
+use svi_core::{Crop, Hatch, Limits, Options, PlotStats, Plotter, RgbaImage};
 
 /// Simply Vectorize It: da immagine raster a SVG.
 #[derive(Parser)]
@@ -26,6 +26,8 @@ enum Command {
         tuning: Tuning,
         #[command(flatten)]
         framing: Framing,
+        #[command(flatten)]
+        plotting: Plotting,
     },
 }
 
@@ -110,6 +112,74 @@ struct Tuning {
     paper: bool,
 }
 
+/// Disegno a sole linee. Le misure sono in millimetri.
+#[derive(Args)]
+struct Plotting {
+    /// Sole linee per un plotter a penna, un livello per colore. I tratti sottili
+    /// diventano una linea sola, le zone più larghe il loro contorno.
+    #[arg(long)]
+    plotter: bool,
+    /// Larghezza del disegno, da 10 a 2000.
+    #[arg(long, requires = "plotter", default_value_t = Plotter::default().width)]
+    width_mm: f64,
+    /// Spessore della penna, da 0.05 a 5.
+    #[arg(long, requires = "plotter", default_value_t = Plotter::default().pen)]
+    pen: f64,
+    /// Larghezza oltre la quale un tratto diventa un contorno, da 0 a 50. Si decide
+    /// punto per punto.
+    #[arg(long, requires = "plotter", default_value_t = Plotter::default().max_line)]
+    max_line: f64,
+    /// Come riempire le zone più larghe di `--max-line`.
+    #[arg(long, requires = "plotter", value_enum, default_value_t = HatchArg::None)]
+    hatch: HatchArg,
+    /// Distanza tra le linee del retino, da 0.1 a 50. Vale per il colore più scuro: in
+    /// quelli chiari si allarga.
+    #[arg(long, requires = "plotter", default_value_t = Plotter::default().hatch_step)]
+    hatch_step: f64,
+    /// Angolo del retino in gradi, da -360 a 360. Ogni penna lo gira di altri 15.
+    #[arg(long, requires = "plotter", allow_hyphen_values = true, default_value_t = Plotter::default().hatch_angle)]
+    hatch_angle: f64,
+}
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum HatchArg {
+    /// Solo il contorno.
+    None,
+    /// Linee parallele.
+    Lines,
+    /// Due serie di linee perpendicolari.
+    Cross,
+}
+
+impl Plotting {
+    fn options(&self) -> Option<Plotter> {
+        self.plotter.then_some(Plotter {
+            width: self.width_mm,
+            pen: self.pen,
+            max_line: self.max_line,
+            hatch: match self.hatch {
+                HatchArg::None => Hatch::None,
+                HatchArg::Lines => Hatch::Lines,
+                HatchArg::Cross => Hatch::Cross,
+            },
+            hatch_step: self.hatch_step,
+            hatch_angle: self.hatch_angle,
+        })
+    }
+}
+
+fn summary(stats: &PlotStats) -> String {
+    format!(
+        "{:.2} m di linee e {:.2} m a penna alzata, {} alzate, {} segmenti, {} penne",
+        stats.drawn as f64 / 1e3,
+        stats.travel as f64 / 1e3,
+        stats.strokes,
+        stats.segments,
+        stats.pens
+    )
+    .replace('.', ",")
+}
+
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
 enum EngineArg {
     /// Motore del progetto.
@@ -127,8 +197,9 @@ fn main() -> ExitCode {
         engine,
         tuning,
         framing,
+        plotting,
     } = Cli::parse().command;
-    match convert(&input, &output, engine, &tuning, &framing) {
+    match convert(&input, &output, engine, &tuning, &framing, &plotting) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("errore: {error}");
@@ -143,6 +214,7 @@ fn convert(
     engine: EngineArg,
     tuning: &Tuning,
     framing: &Framing,
+    plotting: &Plotting,
 ) -> Result<(), Error> {
     let bytes =
         std::fs::read(input).map_err(|error| Error(format!("{}: {error}", input.display())))?;
@@ -159,8 +231,13 @@ fn convert(
                 seal_seams: !tuning.no_seal,
                 gradients: !tuning.no_gradients,
                 paper: tuning.paper,
+                plotter: plotting.options(),
             };
-            vectorize(&image, &options)?
+            let drawing = vectorize(&image, &options)?;
+            if let Some(stats) = &drawing.plot {
+                println!("{}", summary(stats));
+            }
+            drawing.svg
         }
         EngineArg::Vtracer => Engine::Vtracer.vectorize(&image)?,
         EngineArg::VtracerCutout => Engine::VtracerCutout.vectorize(&image)?,

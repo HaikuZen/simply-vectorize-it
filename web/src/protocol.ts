@@ -13,6 +13,26 @@ export interface Settings {
   gradients: boolean;
   /** Foto di un disegno su carta. */
   paper: boolean;
+  /** Disegno a sole linee, per un plotter. Le misure sono in millimetri. */
+  plotter: boolean;
+  plotWidth: number;
+  pen: number;
+  /** Oltre questa larghezza una linea diventa un contorno. */
+  maxLine: number;
+  /** `none`, `lines` o `cross`. */
+  hatch: string;
+  hatchStep: number;
+  hatchAngle: number;
+}
+
+/** Misure di un disegno per plotter. */
+export interface Plot {
+  /** Millimetri con la penna abbassata e alzata. */
+  drawn: number;
+  travel: number;
+  strokes: number;
+  segments: number;
+  pens: number;
 }
 
 export interface Framed {
@@ -66,6 +86,8 @@ export interface Converted {
   parts: Parts | undefined;
   /** Per ogni regione, quella disegnata a cui appartiene dopo le modifiche. */
   groups: Uint32Array<ArrayBuffer>;
+  /** `null` se il disegno non è per un plotter. */
+  plot: Plot | null;
 }
 
 export type Request =

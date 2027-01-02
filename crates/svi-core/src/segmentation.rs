@@ -12,6 +12,7 @@ use crate::gradient::{self, Found, Gradient, Tints};
 use crate::hatch::Crowded;
 use crate::mixture::{Blend, blend, unblend};
 use crate::palette::{Indexed, Tally};
+use crate::plotter::{self, PlotStats};
 use crate::regions::{self, Regions};
 use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL, simplicity};
@@ -223,6 +224,8 @@ impl Noisy<'_> {
     }
 }
 
+/// Colori massimi di un disegno per plotter, foglio compreso, se non sono indicati.
+const MAX_PENS: u16 = 8;
 /// Anche la carta più liscia ha una grana.
 const MIN_PAPER_NOISE: f32 = 0.01;
 /// Pixel esaminati per distinguere un'immagine dipinta dalla grafica piatta.
@@ -243,12 +246,35 @@ pub struct Drawing {
     pub svg: String,
     /// Per ogni regione di partenza, quella disegnata a cui appartiene.
     pub groups: Vec<u32>,
+    /// Lunghezza e alzate, solo con [`Options::plotter`].
+    pub plot: Option<PlotStats>,
 }
 
 impl Segmentation {
-    /// Usa, dei parametri, numero di colori, area minima, dettaglio e carta.
+    /// Usa, dei parametri, numero di colori, area minima, dettaglio, carta e se il
+    /// disegno è per un plotter: allora, se non sono indicati, il dettaglio è zero e i
+    /// colori sono pochi, perché ognuno è una penna da cambiare.
     pub fn new(image: &RgbaImage, options: &Options) -> Result<Self, Error> {
         options.check()?;
+        if options.plotter.is_none() {
+            return Self::divide(image, options);
+        }
+        let mut options = Options {
+            detail: options.detail.or(Some(0)),
+            ..options.clone()
+        };
+        let first = Self::divide(image, &options)?;
+        let mut used = first.regions.colors[1..].to_vec();
+        used.sort_unstable();
+        used.dedup();
+        if options.colors.is_some() || used.len() <= usize::from(MAX_PENS) {
+            return Ok(first);
+        }
+        options.colors = Some(MAX_PENS);
+        Self::divide(image, &options)
+    }
+
+    fn divide(image: &RgbaImage, options: &Options) -> Result<Self, Error> {
         let (width, height) = (image.width as usize, image.height as usize);
         let sheet = options.paper.then(|| paper::clean(image)).flatten();
         let raw = match &sheet {
@@ -391,8 +417,19 @@ impl Segmentation {
                 (0..self.regions.colors.len() as u32).collect(),
             ),
         };
+        let closed = options.plotter.as_ref().and_then(|plotter| {
+            let (colors, keys) = plotter::closed_holes(regions, palette, plotter)?;
+            let (closed, moved) = regions::regroup(regions, &colors, &keys);
+            let groups: Vec<u32> = groups.iter().map(|&g| moved[g as usize]).collect();
+            Some((closed, groups))
+        });
+        let (regions, groups) = match &closed {
+            Some((regions, groups)) => (regions, groups.clone()),
+            None => (regions, groups),
+        };
         let topology = topology::build(regions);
-        let original = edited.as_ref().map(|_| topology::build(&self.regions));
+        let original =
+            (edited.is_some() || closed.is_some()).then(|| topology::build(&self.regions));
         let curves = {
             let edges = edge::Edges::new(&self.pixels, &self.palette, &self.regions, self.noise)
                 .simplified(simplicity(self.detail));
@@ -407,6 +444,21 @@ impl Segmentation {
                 options.tolerance * self.scale as f64,
             )
         };
+        if let Some(plotter) = &options.plotter {
+            let (svg, stats) = plotter::draw(
+                regions,
+                palette,
+                &topology,
+                &curves,
+                plotter,
+                options.precision,
+            );
+            return Ok(Drawing {
+                svg,
+                groups,
+                plot: Some(stats),
+            });
+        }
         let gradients = if options.gradients {
             self.kept_gradients(regions, &groups, &roots, palette)
         } else {
@@ -417,7 +469,11 @@ impl Segmentation {
             gradients: &gradients,
         };
         let svg = svg::write(regions, &paints, &topology, &curves, options, self.scale);
-        Ok(Drawing { svg, groups })
+        Ok(Drawing {
+            svg,
+            groups,
+            plot: None,
+        })
     }
 
     /// Radici delle fusioni senza regioni ricolorate; le altre si sciolgono.

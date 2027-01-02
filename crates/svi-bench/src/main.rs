@@ -3,7 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use svi_bench::metrics::plot::Reference;
 use svi_bench::photo::Light;
+use svi_bench::raster::Vector;
 use svi_bench::run::{CaseResult, Settings};
 use svi_bench::{Result, corpus, report, run};
 use svi_core::RgbaImage;
@@ -42,6 +44,17 @@ enum Command {
         /// Tolleranza relativa.
         #[arg(long, default_value_t = 0.01)]
         tolerance: f64,
+    },
+    /// Confronta un SVG a linee con il disegno originale.
+    Plot {
+        original: PathBuf,
+        result: PathBuf,
+        /// Larghezza del disegno, in millimetri.
+        #[arg(long, default_value_t = 200.0)]
+        width_mm: f64,
+        /// Larghezza massima di una linea sola, in millimetri.
+        #[arg(long, default_value_t = 1.5)]
+        max_line: f64,
     },
     /// Verifica che il corpus generato corrisponda alle impronte salvate.
     Corpus {
@@ -105,10 +118,22 @@ fn execute(args: Args) -> Result<()> {
             }
             println!("Qualità uguale alla linea di base");
         }
+        Command::Plot {
+            original,
+            result,
+            width_mm,
+            max_line,
+        } => {
+            let vector = Vector::parse(&fs::read_to_string(&original)?)?;
+            let reference = Reference::new(&vector, width_mm, max_line)?;
+            let quality = reference.measure(&fs::read_to_string(&result)?)?;
+            println!("{}", serde_json::to_string(&quality)?);
+        }
         Command::Corpus { update, export } => {
             let drawings = corpus::synthetic(&args.root)?;
             let on_paper = corpus::on_paper(&args.root)?;
-            let hashes = corpus::hashes(&drawings, &on_paper)?;
+            let to_plot = corpus::to_plot(&args.root)?;
+            let hashes = corpus::hashes(&drawings, &on_paper, &to_plot)?;
             let path = args.root.join("corpus/synthetic/hashes.json");
             if update {
                 fs::write(
@@ -127,7 +152,7 @@ fn execute(args: Args) -> Result<()> {
             }
             corpus::real(&args.root)?;
             if let Some(dir) = export {
-                export_inputs(&drawings, &on_paper, &dir)?;
+                export_inputs(&drawings, &on_paper, &to_plot, &dir)?;
             }
             println!("Corpus valido: {} casi generati", hashes.len());
         }
@@ -143,6 +168,7 @@ fn read(path: &Path) -> Result<Vec<CaseResult>> {
 fn export_inputs(
     drawings: &[corpus::Drawing],
     on_paper: &[corpus::Drawing],
+    to_plot: &[corpus::Drawing],
     dir: &Path,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
@@ -161,6 +187,12 @@ fn export_inputs(
             save(name, drawing.photo(light)?)?;
             let name = corpus::tilted_id(&drawing.entry.id, light);
             save(name, drawing.tilted(light)?)?;
+        }
+    }
+    for drawing in to_plot {
+        for variant in corpus::PLOT_VARIANTS {
+            let name = corpus::case_id(&drawing.entry.id, corpus::PLOT_SIZE, variant);
+            save(name, drawing.input(corpus::PLOT_SIZE, variant)?)?;
         }
     }
     for drawing in drawings {

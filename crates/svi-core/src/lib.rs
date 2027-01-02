@@ -24,6 +24,7 @@ mod mixture;
 mod palette;
 mod paper;
 mod path;
+mod plotter;
 mod primitive;
 mod print;
 mod radial;
@@ -38,6 +39,7 @@ mod topology;
 use std::fmt;
 
 pub use crop::Crop;
+pub use plotter::{Hatch, PlotStats, Plotter};
 pub use segmentation::{Drawing, Edits, Segmentation};
 
 /// Regioni massime dopo la fusione di quelle piccole: oltre, l'SVG sarebbe
@@ -105,6 +107,10 @@ pub struct Options {
     /// foglio, e lascia pochi inchiostri sul bianco, senza
     /// sfumature. Ignora `detail`. Se la carta non si trova non ha effetto.
     pub paper: bool,
+    /// Sole linee in millimetri, un livello per penna, al posto delle forme piene.
+    /// Ignora `group_by_color` e `seal_seams`; con `gradients` le fasce di una
+    /// sfumatura restano una zona sola.
+    pub plotter: Option<Plotter>,
 }
 
 impl Default for Options {
@@ -119,6 +125,7 @@ impl Default for Options {
             seal_seams: true,
             gradients: true,
             paper: false,
+            plotter: None,
         }
     }
 }
@@ -137,7 +144,7 @@ impl Options {
         if self.precision > 6 {
             return Err(Error::InvalidOption("la precisione va da 0 a 6 cifre"));
         }
-        Ok(())
+        self.plotter.as_ref().map_or(Ok(()), Plotter::check)
     }
 }
 

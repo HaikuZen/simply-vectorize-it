@@ -44,6 +44,7 @@ fn comparison_detects_changes() {
         category: "x".into(),
         size: Some(48),
         variant: "aa".into(),
+        plot: None,
         quality: Some(quality),
         error: None,
         time_ms: Some(1.0),
