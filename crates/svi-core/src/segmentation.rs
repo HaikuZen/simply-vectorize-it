@@ -71,7 +71,7 @@ impl Noisy<'_> {
             };
         }
         let flat = self.divide(0, None)?;
-        if self.raw.len() < MIN_PAINTED || self.misfit(&flat.0) < PAINTED {
+        if self.raw.len() < MIN_PAINTED || !self.painted(&flat.0) {
             return Ok(flat);
         }
         // Se il dettaglio la rende troppo complessa, resta quella piatta.
@@ -133,6 +133,31 @@ impl Noisy<'_> {
         Ok((indexed, regions, Some(detail)))
     }
 
+    /// Dice se le zone piatte descrivono male l'immagine, o almeno la sua parte
+    /// colorata: uno sfondo uniforme nasconde le sfumature di ciò che contiene.
+    fn painted(&self, flat: &Indexed) -> bool {
+        let misfit = self.misfit(flat);
+        misfit >= PAINTED || misfit >= MIN_SHADED && self.shaded() >= SHADED
+    }
+
+    /// Quota dei pixel che cambiano piano, tra tutti quelli che cambiano.
+    fn shaded(&self) -> f32 {
+        let (w, h) = (self.width, self.height);
+        let even = |c: [u8; 4]| even_darks(perceptual(c));
+        let colors: Vec<_> = self.resolved.iter().map(|&c| even(c)).collect();
+        let (mut slow, mut sharp) = (0u32, 0u32);
+        for y in 0..h.saturating_sub(STRIDE) {
+            for x in 0..w.saturating_sub(STRIDE) {
+                let i = y * w + x;
+                let gap = |j: usize| distance_sq(&colors[i], &colors[j]);
+                let change = gap(i + STRIDE).max(gap(i + STRIDE * w)).sqrt();
+                sharp += u32::from(change > MAX_SLOPE);
+                slow += u32::from(change > MIN_SLOPE && change <= MAX_SLOPE);
+            }
+        }
+        slow as f32 / (slow + sharp).max(1) as f32
+    }
+
     /// Scarto tra i pixel, lontano dai bordi, e il loro colore piatto, che quattro
     /// pixel su cinque non superano.
     fn misfit(&self, indexed: &Indexed) -> f32 {
@@ -156,6 +181,15 @@ impl Noisy<'_> {
 
 /// Pixel esaminati per distinguere un'immagine dipinta dalla grafica piatta.
 const MAX_SAMPLES: usize = 1 << 16;
+/// Un'immagine in cui il colore cambia soprattutto piano è dipinta anche se le zone
+/// piatte la descrivono meglio di così, ma non del tutto: due tinte simili vicine
+/// sembrano un passaggio graduale.
+const SHADED: f32 = 0.45;
+const MIN_SHADED: f32 = 0.007;
+/// Differenze di colore di un passaggio graduale, a questa distanza in pixel.
+const MIN_SLOPE: f32 = 0.01;
+const MAX_SLOPE: f32 = 0.08;
+const STRIDE: usize = 8;
 
 /// Risultato di [`Segmentation::draw`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -407,6 +441,21 @@ mod tests {
         assert_eq!(divided(&painted, None).detail(), Some(PAINTED_DETAIL));
         assert_eq!(divided(&flat, None).detail(), Some(0));
         assert_eq!(divided(&flat, None).palette().len(), 2);
+
+        // Un disco sfumato su un fondo uniforme molto più esteso.
+        let disc = |shade: f64| {
+            divided(
+                &grainy(|x, y| {
+                    let r = f64::from(x).hypot(f64::from(y));
+                    let inside = 200.0 - shade * r - if x % 20 == 0 { 30.0 } else { 0.0 };
+                    if r < 130.0 { inside } else { 250.0 }
+                }),
+                None,
+            )
+            .detail()
+        };
+        assert_eq!(disc(1.2), Some(PAINTED_DETAIL));
+        assert_eq!(disc(0.0), Some(0));
 
         let colors = |d| divided(&painted, Some(d)).palette().len();
         assert!(colors(0) < colors(30) && colors(30) <= colors(100));

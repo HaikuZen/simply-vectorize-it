@@ -17,6 +17,11 @@ use crate::regions::Regions;
 /// Salto medio lungo il confine, come distanza RGB, oltre il quale due regioni
 /// non sono fasce della stessa sfumatura.
 const MAX_JUMP: f64 = 25.0 / 255.0;
+/// Lo stesso per le immagini dipinte, dove un colore che cambia in fretta dà fasce
+/// ben distinte.
+const MAX_PAINTED_JUMP: f64 = 60.0 / 255.0;
+/// Quota dei pixel lontani dai bordi netti che serve per unire queste fasce.
+const MIN_SEEN: f64 = 0.05;
 /// Lo stesso per la grafica piatta con artefatti JPEG, che nascondono se una
 /// regione piccola è uniforme.
 const MAX_NOISY_JUMP: f64 = 16.0 / 255.0;
@@ -32,6 +37,7 @@ const ZONE: usize = 32;
 const MIN_LENGTH: f64 = 6.0;
 const MAX_STEP: f64 = 5.0 / 255.0;
 const GRAIN: f64 = 1.5;
+const PAINTED_GRAIN: f64 = 2.0;
 /// Una coppia con meno pixel non basta a stimare una sfumatura.
 const MIN_PIXELS: usize = 30;
 
@@ -57,6 +63,8 @@ struct Seam {
 }
 
 struct Field<'a> {
+    /// [`GRAIN`] o [`PAINTED_GRAIN`].
+    grain: f64,
     /// Vedi [`Tints::tie`].
     tie: f64,
     pixels: &'a [Blend],
@@ -95,7 +103,13 @@ pub fn fuse(
     let count = regions.colors.len();
     let colors: Vec<Blend> = palette.iter().map(|&c| blend(c)).collect();
     let flat = |r: u32| &colors[usize::from(regions.colors[r as usize])];
+    let (limit, grain) = match tints {
+        Tints::Painted => (MAX_PAINTED_JUMP, PAINTED_GRAIN),
+        Tints::Clean => (MAX_JUMP, GRAIN),
+        Tints::Noisy => (MAX_NOISY_JUMP, GRAIN),
+    };
     let mut field = Field {
+        grain,
         tie: tints.tie(),
         pixels,
         width: w,
@@ -153,21 +167,22 @@ pub fn fuse(
             field.seams.push(seam);
         }
     }
-    let limit = if tints == Tints::Noisy {
-        MAX_NOISY_JUMP
-    } else {
-        MAX_JUMP
-    };
     let solid = |r: u32| flat(r)[3] >= 1.0;
     let varied = |r: u32| found.gradients[r as usize].is_some();
     let even = |r: u32| found.even[r as usize];
+    // Solo i pixel lontani dai bordi netti rivelano se la fusione è sbagliata.
+    let seen = |r: u32| {
+        let r = r as usize;
+        field.inside[r].len() as f64 > MIN_SEEN * f64::from(regions.areas[r])
+    };
     let mut pairs: Vec<(f64, u32, u32)> = borders
         .into_iter()
         .map(|([a, b], (sum, length))| (sum / length, a, b))
         .filter(|&(jump, a, b)| {
             // Una tinta uniforme si unisce solo a una sfumatura evidente.
             let apart = tints != Tints::Painted && (even(a) && !varied(b) || even(b) && !varied(a));
-            jump < limit && solid(a) && solid(b) && !apart
+            let clear = jump < MAX_JUMP || seen(a) && seen(b);
+            jump < limit && clear && solid(a) && solid(b) && !apart
         })
         .collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
@@ -301,7 +316,7 @@ impl Field<'_> {
         let mut around = Vec::new();
         let pixels = self.inside[a as usize].len() + self.inside[b as usize].len();
         let grain = ((self.error[a as usize] + self.error[b as usize]) / pixels as f64).sqrt();
-        let step = MAX_STEP.max(grain * GRAIN);
+        let step = MAX_STEP.max(grain * self.grain);
         for group in [a, b] {
             for i in 0..self.around[group as usize].len() {
                 let seam = self.around[group as usize][i];
@@ -435,6 +450,7 @@ mod tests {
                 around: vec![vec![], vec![], vec![0], vec![0]],
                 error: vec![0.0; 4],
                 tie: TIE,
+                grain: GRAIN,
                 roots: (0..4).collect(),
                 gradients: vec![None; 4],
                 refused: BTreeMap::new(),
@@ -460,6 +476,27 @@ mod tests {
             [r, g + if y < 24 { 0 } else { 60 }, b, a]
         });
         assert_eq!(fusion.roots, [0, 1, 1, 3, 3]);
+    }
+
+    #[test]
+    fn steep_bands_join_only_in_paintings() {
+        // Fasce sottili, senza una sfumatura propria, a 26 livelli l'una dall'altra.
+        let steep = |y: usize| [5 * y as u8, 5 * y as u8, 240 - 5 * y as u8, 255];
+        let joined = |tints| bands(3, tints, steep).roots[1..].iter().all(|&r| r == 1);
+        assert!(joined(Tints::Painted));
+        assert!(!joined(Tints::Clean));
+        assert!(!joined(Tints::Noisy));
+    }
+
+    #[test]
+    fn thin_lines_stay_in_paintings() {
+        // Ogni pixel della riga è su un bordo netto: nessuno la difenderebbe.
+        let line = |y: usize| {
+            let level = 80 + y as u8 + if y / 2 == 12 { 29 } else { 0 };
+            [level, level, level, 255]
+        };
+        let roots = bands(2, Tints::Painted, line).roots;
+        assert_eq!(roots.iter().filter(|&&r| r == roots[13]).count(), 1);
     }
 
     #[test]
