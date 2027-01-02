@@ -1,8 +1,8 @@
 //! Aloni lasciati dal JPEG accanto ai bordi netti.
 //!
 //! La compressione esagera il salto di colore: lungo una lettera bianca lo
-//! sfondo scuro diventa ancora più scuro, per un pixel o due. Con molto dettaglio
-//! questi filetti diventano regioni, e il contorno della lettera vi inciampa.
+//! sfondo scuro diventa ancora più scuro, per un pixel o due. Questi filetti
+//! diventano regioni, e il contorno della lettera vi inciampa.
 
 use std::collections::BTreeMap;
 
@@ -10,13 +10,17 @@ use crate::color::{Perceptual, distance_sq, even_darks, perceptual};
 use crate::palette::Indexed;
 use crate::regions::Regions;
 
-/// Estensione e spessore medio massimi, in pixel.
-const LARGEST: u32 = 60;
+/// Spessore medio massimo, in pixel.
 const THICKEST: f32 = 3.0;
 /// Differenza minima di colore ai due lati del bordo netto.
 const SHARP: f32 = 0.3;
 /// Differenza massima dallo sfondo rispetto al salto.
 const OVERSHOOT: f32 = 0.4;
+/// Lo stesso, moltiplicato per lo spessore: un alone largo è anche tenue, mentre
+/// un tratto vero può essere largo e ben distinto.
+const SPREAD: f32 = 0.3;
+/// Lo sfondo è almeno tante volte più esteso: le fasce di una sfumatura no.
+const GROUND: u32 = 2;
 /// Parte minima del contorno verso la forma e verso lo sfondo.
 const SIDE: f32 = 0.25;
 
@@ -24,16 +28,13 @@ const SIDE: f32 = 0.25;
 pub fn absorb(regions: &Regions, indexed: &mut Indexed) -> bool {
     let (w, labels) = (regions.width, &regions.labels);
     let count = regions.areas.len();
-    let small = |r: u32| regions.areas[r as usize] <= LARGEST;
     let mut borders: Vec<BTreeMap<u32, u32>> = vec![BTreeMap::new(); count];
     for (i, &label) in labels.iter().enumerate() {
         let before = [(i % w > 0).then(|| i - 1), i.checked_sub(w)];
         for other in before.into_iter().flatten().map(|j| labels[j]) {
             if other != label {
                 for (a, b) in [(label, other), (other, label)] {
-                    if small(a) {
-                        *borders[a as usize].entry(b).or_default() += 1;
-                    }
+                    *borders[a as usize].entry(b).or_default() += 1;
                 }
             }
         }
@@ -52,7 +53,8 @@ pub fn absorb(regions: &Regions, indexed: &mut Indexed) -> bool {
             let around = &borders[r as usize];
             let length = around.values().sum::<u32>() as f32;
             let area = regions.areas[r as usize];
-            if r == 0 || !small(r) || 2.0 * area as f32 > THICKEST * length {
+            let thickness = 2.0 * area as f32 / length;
+            if r == 0 || thickness > THICKEST {
                 return r;
             }
             let wide = around.iter().filter(|(_, n)| **n as f32 >= SIDE * length);
@@ -60,11 +62,15 @@ pub fn absorb(regions: &Regions, indexed: &mut Indexed) -> bool {
             let halo = |ground: u32| {
                 sides.iter().any(|&(_, shape)| {
                     let jump = gap(shape, ground);
-                    jump >= SHARP && gap(r, shape) > jump && gap(r, ground) <= OVERSHOOT * jump
+                    let over = gap(r, ground) / jump;
+                    jump >= SHARP
+                        && gap(r, shape) > jump
+                        && over <= OVERSHOOT
+                        && over * thickness <= SPREAD
                 })
             };
             // Ognuno finisce in una regione più estesa, quindi non ci sono giri.
-            let larger = |ground: u32| (regions.areas[ground as usize], ground) > (area, r);
+            let larger = |ground: u32| regions.areas[ground as usize] >= GROUND * area;
             let grounds = sides.iter().filter(|(_, g)| larger(*g) && halo(*g));
             grounds.max().map_or(r, |&(_, ground)| ground)
         })
@@ -88,15 +94,15 @@ mod tests {
     use super::*;
     use crate::regions;
 
-    /// Bianco, un filetto largo due pixel e uno sfondo: quante regioni restano.
-    fn count(thread: [u8; 4], ground: [u8; 4]) -> usize {
-        let (w, h) = (24, 16);
+    /// Bianco, un filetto e uno sfondo: quante regioni restano.
+    fn count(thread: [u8; 4], ground: [u8; 4], width: usize, height: usize) -> usize {
+        let (w, h) = (24, height);
         let mut indexed = Indexed {
             palette: vec![[255; 4], thread, ground],
             pixels: (0..w * h)
                 .map(|i| match i % w {
                     0..10 => 0,
-                    10..12 => 1,
+                    x if x < 10 + width => 1,
                     _ => 2,
                 })
                 .collect(),
@@ -109,9 +115,16 @@ mod tests {
     #[test]
     fn only_overshoots_are_absorbed() {
         // Più scuro dello sfondo accanto al bianco: è un alone.
-        assert_eq!(count([20, 24, 40, 255], [40, 48, 78, 255]), 2);
+        let (dark, ground) = ([24, 29, 48, 255], [40, 48, 78, 255]);
+        assert_eq!(count(dark, ground, 1, 16), 2);
+        // Anche se è lungo.
+        assert_eq!(count(dark, ground, 1, 400), 2);
+        // Largo e ben distinto: è un tratto.
+        assert_eq!(count([8, 10, 16, 255], ground, 3, 16), 3);
+        // Lo sfondo è sottile quanto il filetto: è una sfumatura.
+        assert_eq!(count(dark, ground, 8, 16), 3);
         // Una via di mezzo, o un colore diverso: è un tratto.
-        assert_eq!(count([90, 100, 130, 255], [40, 48, 78, 255]), 3);
-        assert_eq!(count([150, 20, 20, 255], [40, 48, 78, 255]), 3);
+        assert_eq!(count([90, 100, 130, 255], ground, 1, 16), 3);
+        assert_eq!(count([150, 20, 20, 255], ground, 1, 16), 3);
     }
 }
