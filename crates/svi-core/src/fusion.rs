@@ -73,6 +73,14 @@ struct Field<'a> {
     error: Vec<f64>,
     roots: Vec<u32>,
     gradients: Vec<Option<Gradient>>,
+    /// Coppie di gruppi rimaste separate solo per via dei vicini.
+    refused: BTreeMap<[usize; 2], Refused>,
+}
+
+/// Sfumature che descrivono bene due gruppi, finché hanno questi pixel.
+struct Refused {
+    pixels: [usize; 2],
+    gradients: Vec<Gradient>,
 }
 
 pub fn fuse(
@@ -101,6 +109,7 @@ pub fn fuse(
         error: vec![0.0; count],
         roots: (0..count as u32).collect(),
         gradients: vec![None; count],
+        refused: BTreeMap::new(),
     };
     let mut seams: BTreeMap<(u32, u32, usize), Seam> = BTreeMap::new();
     for i in 0..labels.len() {
@@ -218,26 +227,25 @@ impl Field<'_> {
         if a == b || total < MIN_PIXELS {
             return;
         }
-        let samples: Vec<Sample> = self.inside[a]
-            .iter()
-            .chain(&self.inside[b])
-            .step_by(total.div_ceil(MAX_SAMPLES))
-            .map(|&i| self.sample(i as usize))
-            .collect();
-        let Some((gradient, error)) = linear(&samples, self.tie) else {
-            return;
-        };
-        let (a, b) = (a as u32, b as u32);
-        let Some((gradient, around)) = self.suits(a, b, gradient).or_else(|| {
-            let (gradient, found) = radial(&samples)?;
-            if found >= error * BETTER {
-                return None;
+        // I vicini possono essere cambiati dall'ultima volta, le sfumature no.
+        let pixels = [a, b].map(|r| self.inside[r].len());
+        let known = self.refused.get(&[a, b]).filter(|r| r.pixels == pixels);
+        let suited = if let Some(known) = known {
+            let gradients = known.gradients.clone();
+            gradients
+                .into_iter()
+                .find_map(|gradient| self.around(a, b, gradient))
+        } else {
+            let mut gradients = Vec::new();
+            let suited = self.describe(a, b, &mut gradients);
+            if suited.is_none() {
+                self.refused.insert([a, b], Refused { pixels, gradients });
             }
-            self.suits(a, b, gradient)
-        }) else {
+            suited
+        };
+        let Some((gradient, around)) = suited else {
             return;
         };
-        let (a, b) = (a as usize, b as usize);
         let (mut large, mut small) = (
             std::mem::take(&mut self.inside[a]),
             std::mem::take(&mut self.inside[b]),
@@ -256,15 +264,40 @@ impl Field<'_> {
         self.roots[b] = a as u32;
     }
 
-    /// La sfumatura con i tratti di confine che restano, se va bene per due gruppi.
-    fn suits(&mut self, a: u32, b: u32, gradient: Gradient) -> Option<(Gradient, Vec<u32>)> {
-        let fits = [a, b].iter().all(|&r| self.fits(r as usize, &gradient));
-        let around = fits.then(|| self.around(a, b, &gradient))??;
-        Some((gradient, around))
+    /// Cerca una sfumatura comune, prima lineare e poi radiale. In `refused`
+    /// restano quelle che i vicini non permettono.
+    fn describe(
+        &mut self,
+        a: usize,
+        b: usize,
+        refused: &mut Vec<Gradient>,
+    ) -> Option<(Gradient, Vec<u32>)> {
+        let total = self.inside[a].len() + self.inside[b].len();
+        let samples: Vec<Sample> = self.inside[a]
+            .iter()
+            .chain(&self.inside[b])
+            .step_by(total.div_ceil(MAX_SAMPLES))
+            .map(|&i| self.sample(i as usize))
+            .collect();
+        let tie = self.tie;
+        let mut suits = |gradient: Gradient| {
+            if ![a, b].iter().all(|&r| self.fits(r, &gradient)) {
+                return None;
+            }
+            refused.push(gradient.clone());
+            self.around(a, b, gradient)
+        };
+        let (gradient, error) = linear(&samples, tie)?;
+        suits(gradient).or_else(|| {
+            let (gradient, found) = radial(&samples)?;
+            (found < error * BETTER).then(|| suits(gradient))?
+        })
     }
 
-    /// Tratti di confine dei due gruppi uniti, se nessuno diventa un gradino.
-    fn around(&mut self, a: u32, b: u32, gradient: &Gradient) -> Option<Vec<u32>> {
+    /// La sfumatura con i tratti di confine dei due gruppi uniti, se nessuno
+    /// diventa un gradino.
+    fn around(&mut self, a: usize, b: usize, gradient: Gradient) -> Option<(Gradient, Vec<u32>)> {
+        let (a, b) = (a as u32, b as u32);
         let mut around = Vec::new();
         let pixels = self.inside[a as usize].len() + self.inside[b as usize].len();
         let grain = ((self.error[a as usize] + self.error[b as usize]) / pixels as f64).sqrt();
@@ -285,7 +318,7 @@ impl Field<'_> {
                 around.push(seam);
             }
         }
-        Some(around)
+        Some((gradient, around))
     }
 
     fn fits(&self, group: usize, gradient: &Gradient) -> bool {
@@ -404,6 +437,7 @@ mod tests {
                 tie: TIE,
                 roots: (0..4).collect(),
                 gradients: vec![None; 4],
+                refused: BTreeMap::new(),
             };
             if !neighbor {
                 field.roots[3] = 1;
@@ -412,7 +446,7 @@ mod tests {
                 course: Course::Linear([point(0.0, 0.0), point(0.0, 20.0)]),
                 colors: vec![[128; 3], [170; 3]],
             };
-            field.around(1, 2, &moved)
+            field.around(1, 2, moved).map(|(_, around)| around)
         };
         assert_eq!(run(true), None);
         // Dentro il gruppo il confine sparisce.

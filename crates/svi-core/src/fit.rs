@@ -342,11 +342,25 @@ pub struct Samples {
     pub skip: isize,
     /// Quali campioni vengono da un lato verticale del reticolo.
     upright: Vec<bool>,
+    /// Somme di `x`, `y`, `xx`, `xy`, `yy` sui campioni prima di ognuno, con
+    /// le coordinate relative al primo.
+    sums: Vec<[f64; 5]>,
 }
 
 impl Samples {
     fn new(trace: Trace, closed: bool, tolerance: f64, parts: isize) -> Self {
+        let first = trace.points.first().copied().unwrap_or_default();
+        let mut sums = Vec::with_capacity(trace.points.len() + 1);
+        let mut sum = [0.0; 5];
+        sums.push(sum);
+        for &p in &trace.points {
+            let Point { x, y } = p - first;
+            let terms = [x, y, x * x, x * y, y * y];
+            (0..5).for_each(|k| sum[k] += terms[k]);
+            sums.push(sum);
+        }
         Self {
+            sums,
             points: trace.points,
             upright: trace.upright,
             closed,
@@ -369,7 +383,29 @@ impl Samples {
     }
 
     pub fn at(&self, i: isize) -> Point {
-        self.points[i.rem_euclid(self.points.len() as isize) as usize]
+        let n = self.points.len() as isize;
+        // La divisione è lenta, e quasi mai serve.
+        let i = if (0..n).contains(&i) {
+            i
+        } else {
+            i.rem_euclid(n)
+        };
+        self.points[i as usize]
+    }
+
+    /// Vero se nessuna retta descrive i campioni entro lo scarto quadratico
+    /// medio dato. Nel dubbio risponde falso: le somme sono arrotondate.
+    fn bent(&self, from: isize, to: isize, limit: f64) -> bool {
+        let n = self.points.len() as isize;
+        let sum = |i: isize, k: usize| {
+            self.sums[i.rem_euclid(n) as usize][k]
+                + self.sums[n as usize][k] * i.div_euclid(n) as f64
+        };
+        let count = (to - from) as f64;
+        let [x, y, xx, xy, yy] = [0, 1, 2, 3, 4].map(|k| sum(to, k) - sum(from, k));
+        let (xx, xy, yy) = (xx - x * x / count, xy - x * y / count, yy - y * y / count);
+        let least = (xx + yy) / 2.0 - ((xx - yy) / 2.0).hypot(xy);
+        least > limit * count * 1.01 + 1e-5
     }
 
     pub fn range(&self, from: isize, to: isize) -> impl Iterator<Item = Point> + Clone {
@@ -535,7 +571,15 @@ fn fit_free(chain: &Chain, samples: &Samples, ends: Option<[Point; 2]>) -> Curve
         } else {
             let points = span_points(samples, &breaks[i], &breaks[i + 1]);
             let (start, end) = (from.tangent, to.tangent.map(|t| t * -1.0));
-            let (c1, c2, ..) = fit_cubic(&points, from.leave, to.arrive, start, end, f64::INFINITY);
+            let (c1, c2, ..) = fit_cubic(
+                &points,
+                from.leave,
+                to.arrive,
+                start,
+                end,
+                f64::INFINITY,
+                f64::INFINITY,
+            );
             curve.segments.push(Segment::Cubic(c1, c2, to.arrive));
         }
         if to.leave != to.arrive {
@@ -913,8 +957,21 @@ fn span_cost(
     } else {
         affordable.min(allowed)
     };
-    let (_, _, worst, error, _) =
-        fit_cubic(&points, from.leave, to.arrive, from.tangent, end, limit);
+    // Oltre, il tratto è escluso o costa più di `useful`: non serve sapere quanto.
+    let hopeless = if forced {
+        limit * 4.0
+    } else {
+        allowed.max(limit * 4.0)
+    };
+    let (_, _, worst, error, _) = fit_cubic(
+        &points,
+        from.leave,
+        to.arrive,
+        from.tangent,
+        end,
+        limit,
+        hopeless,
+    );
     let accepted = worst <= samples.tolerance && error <= allowed;
     let penalty = if accepted {
         0.0
@@ -1028,7 +1085,8 @@ fn subdivide(samples: &Samples, from: isize, to: isize, out: &mut Vec<isize>) {
         .collect();
     let limit = samples.spread * samples.noise.powi(2) * points.len() as f64;
     let ends = (samples.at(from), samples.at(to - 1));
-    let (_, _, worst, error, position) = fit_cubic(&points, ends.0, ends.1, None, None, limit);
+    let (_, _, worst, error, position) =
+        fit_cubic(&points, ends.0, ends.1, None, None, limit, f64::INFINITY);
     if worst <= samples.tolerance && error <= limit {
         return;
     }
@@ -1059,13 +1117,17 @@ impl Span {
                 // estremi non partecipano, ma non devono allontanarsi troppo.
                 let skip = if count > 3 { samples.skip } else { 0 };
                 let trim = (count / 8).min(2).max(skip);
+                let allowed = samples.noise.powi(2);
+                if samples.bent(from + trim, to - trim, allowed) {
+                    return Self { straight: None };
+                }
                 let core = samples.range(from + trim, to - trim);
                 let count = (count - 2 * trim) as f64;
                 let fits = |line: &Line| {
                     let near = |p: Point, limit: f64| {
                         (p - line.origin).cross(line.direction).abs() <= limit
                     };
-                    line.error <= samples.noise.powi(2) * count
+                    line.error <= allowed * count
                         && core.clone().all(|p| near(p, samples.tolerance))
                         && points.clone().all(|p| near(p, samples.tolerance * 2.5))
                 };
@@ -1231,7 +1293,7 @@ fn find_corners(samples: &Samples) -> Vec<Corner> {
 /// ortogonalizzate sui campioni.
 fn cubic_error(points: impl Iterator<Item = Point>) -> f64 {
     let points: Vec<Point> = points.collect();
-    let t = chord_parameters(&points);
+    let (t, _) = chord_parameters(&points);
     let mut residual = points;
     let mut basis: Vec<Vec<f64>> = Vec::with_capacity(4);
     for degree in 0..4 {
@@ -1258,8 +1320,8 @@ fn cubic_error(points: impl Iterator<Item = Point>) -> f64 {
     residual.iter().map(|p| p.dot(*p)).sum()
 }
 
-/// Parametri tra 0 e 1 proporzionali alla lunghezza percorsa.
-fn chord_parameters(points: &[Point]) -> Vec<f64> {
+/// Parametri tra 0 e 1 proporzionali alla lunghezza percorsa, e lunghezza totale.
+fn chord_parameters(points: &[Point]) -> (Vec<f64>, f64) {
     let mut total = 0.0;
     let mut out = Vec::with_capacity(points.len());
     for (i, p) in points.iter().enumerate() {
@@ -1271,7 +1333,7 @@ fn chord_parameters(points: &[Point]) -> Vec<f64> {
     if total > 0.0 {
         out.iter_mut().for_each(|t| *t /= total);
     }
-    out
+    (out, total)
 }
 
 /// Posizione e direzione del bordo vicino a un campione, stimate con una
@@ -1348,7 +1410,7 @@ pub fn bezier([p0, p1, p2, p3]: [Point; 4], t: f64) -> (Point, Point, Point) {
 /// Minimi quadrati sui punti di controllo interni, con riparametrizzazione di
 /// Newton. Restituisce i controlli, lo scarto massimo, quello quadratico totale
 /// e l'indice del campione peggiore. Si ferma prima se lo scarto è molto oltre
-/// `limit`.
+/// `limit`; oltre `hopeless`, almeno quattro volte tanto, non finisce di misurarlo.
 pub fn fit_cubic(
     points: &[Point],
     from: Point,
@@ -1356,16 +1418,13 @@ pub fn fit_cubic(
     start: Option<Point>,
     end: Option<Point>,
     limit: f64,
+    hopeless: f64,
 ) -> (Point, Point, f64, f64, usize) {
     let mut all = Vec::with_capacity(points.len() + 2);
     all.push(from);
     all.extend_from_slice(points);
     all.push(to);
-    let mut t = chord_parameters(&all);
-    let mut length = 0.0;
-    for pair in all.windows(2) {
-        length += (pair[1] - pair[0]).length();
-    }
+    let (mut t, length) = chord_parameters(&all);
     let mut best: Option<(Point, Point, f64, f64, usize)> = None;
     for _ in 0..6 {
         let (c1, c2) = solve_controls(points, &t[1..], from, to, start, end, length);
@@ -1378,10 +1437,14 @@ pub fn fit_cubic(
             if slope > 1e-9 {
                 *t = (*t - gap.dot(first) / slope).clamp(0.0, 1.0);
             }
-            let distance = (bezier(curve, *t).0 - *p).length().min(gap.length());
+            let moved = bezier(curve, *t).0 - *p;
+            let distance = moved.dot(moved).min(gap.dot(gap)).sqrt();
             total += distance * distance;
             if distance > worst {
                 (worst, position) = (distance, i);
+            }
+            if total > hopeless {
+                break;
             }
         }
         let before = best.map_or(f64::INFINITY, |b| b.3);
@@ -1433,17 +1496,25 @@ fn solve_controls(
         row[i] = pull;
         row[4] = pull * prior(i);
     }
+    let side = [0, 1, 2, 3].map(|i| usize::from(i >= split));
+    let dots = unknowns.map(|a| unknowns.map(|b| a.dot(b)));
     for (p, &t) in points.iter().zip(t) {
         let s = 1.0 - t;
         let (b1, b2) = (3.0 * s * s * t, 3.0 * s * t * t);
         let base = from * (s * s * s + b1) + to * (t * t * t + b2);
         let gap = *p - base;
-        let weight = |i: usize| if i < split { b1 } else { b2 };
+        // La matrice è simmetrica: basta metà.
+        let products = [b1 * b1, b1 * b2, b2 * b2];
         for i in 0..n {
-            for j in 0..n {
-                matrix[i][j] += weight(i) * weight(j) * unknowns[i].dot(unknowns[j]);
+            for j in i..n {
+                matrix[i][j] += products[side[i] + side[j]] * dots[i][j];
             }
-            matrix[i][4] += weight(i) * gap.dot(unknowns[i]);
+            matrix[i][4] += [b1, b2][side[i]] * gap.dot(unknowns[i]);
+        }
+    }
+    for i in 0..n {
+        for j in 0..i {
+            matrix[i][j] = matrix[j][i];
         }
     }
     let solution = solve(matrix, n);
@@ -1563,6 +1634,34 @@ mod tests {
             from = s.end();
         }
         out
+    }
+
+    #[test]
+    fn a_line_is_never_ruled_out_by_the_sums() {
+        // Lontano dall'origine le somme sono meno precise.
+        let wave = |i: usize| point(9000.0 + i as f64, 8000.0 + (i as f64 / 9.0).sin());
+        let points: Vec<Point> = (0..80).map(wave).collect();
+        let trace = Trace {
+            upright: vec![false; points.len()],
+            points,
+            noise: 0.1,
+            slack: 1.0,
+            simplicity: 0.0,
+            smooth: false,
+        };
+        let samples = Samples::new(trace, true, 1.0, PARTS);
+        let mut bent = 0;
+        for (from, count) in (0..80).flat_map(|from| (2..80).map(move |count| (from, count))) {
+            let line = fit_line(samples.range(from, from + count)).unwrap();
+            let limit = 0.01;
+            if samples.bent(from, from + count, limit) {
+                bent += 1;
+                assert!(line.error > limit * count as f64);
+            } else {
+                assert!(line.error < limit * count as f64 * 1.02 + 2e-5);
+            }
+        }
+        assert!(bent > 1000, "{bent}");
     }
 
     #[test]

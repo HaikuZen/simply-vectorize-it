@@ -1,18 +1,26 @@
 //! Spazio colore percettivo OKLab (Björn Ottosson, 2020).
 
+use std::sync::LazyLock;
+
 /// OKLab premoltiplicato per l'alfa, più l'alfa: la distanza euclidea tiene
 /// conto della trasparenza e tutti i colori invisibili coincidono.
 pub type Perceptual = [f32; 4];
 
-pub fn perceptual(rgba: [u8; 4]) -> Perceptual {
-    let linear = |c: u8| {
-        let c = f32::from(c) / 255.0;
+/// Luce emessa per ogni valore di un canale.
+static LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|c| {
+        let c = c as f32 / 255.0;
         if c <= 0.04045 {
             c / 12.92
         } else {
             ((c + 0.055) / 1.055).powf(2.4)
         }
-    };
+    })
+});
+
+pub fn perceptual(rgba: [u8; 4]) -> Perceptual {
+    let table = &*LINEAR;
+    let linear = |c: u8| table[usize::from(c)];
     let [r, g, b] = [linear(rgba[0]), linear(rgba[1]), linear(rgba[2])];
     let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
     let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();

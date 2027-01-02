@@ -40,6 +40,7 @@ I controlli Rust e web, più il benchmark ridotto, sono gli stessi controlli del
 
 - Identificatori in inglese; commenti, messaggi, documentazione e commit in italiano.
 - Un ingresso non valido produce un errore, mai un panic. Verificare i limiti prima di allocare.
+- La velocità non deve cambiare i risultati: dopo un'ottimizzazione gli SVG vanno confrontati byte per byte. Nei passaggi lenti conta quindi anche l'ordine delle somme. `denoise::smooth` tiene i canali separati e lavora su quattro pixel insieme: con i canali alternati le istruzioni vettoriali del WASM (`.cargo/config.toml`) rallentano invece di accelerare. `RUSTFLAGS` nell'ambiente annulla quel file.
 - Risultati deterministici: niente ordine di iterazione di `HashMap` né dipendenza dal numero di thread nell'output.
 - `unsafe` è vietato, tranne nell'allocatore di misura di `svi-bench`.
 - Nessuna affermazione sulla qualità senza i numeri del benchmark. Riportare anche i peggioramenti.

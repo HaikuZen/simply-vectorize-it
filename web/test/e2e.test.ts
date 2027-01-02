@@ -201,6 +201,18 @@ test("apre, converte e scarica lo stesso SVG della riga di comando", async () =>
   clean();
 });
 
+test("un browser senza le istruzioni necessarie lo dice", async () => {
+  const old = await browser.newPage();
+  // Un modulo non valido dà lo stesso errore di istruzioni sconosciute.
+  await old.route("**/svi.wasm*", (route) =>
+    route.fulfill({ contentType: "application/wasm", body: Buffer.from("vecchio") }));
+  await old.goto(origin);
+  await old.setInputFiles("#file", file("bandiera.bmp", flag));
+  await old.waitForFunction(() =>
+    /troppo vecchio.*Safari 16\.4/.test(document.body.textContent!));
+  await old.close();
+});
+
 test("i parametri cambiano il risultato e si ripristinano", async () => {
   await open("bandiera.bmp", flag);
   await converted();

@@ -10,7 +10,7 @@ use crate::color::{distance_sq, even_darks, perceptual};
 use crate::fusion::{self, Fusion};
 use crate::gradient::{self, Found, Gradient, Tints};
 use crate::mixture::{Blend, blend, unblend};
-use crate::palette::Indexed;
+use crate::palette::{Indexed, Tally};
 use crate::regions::{self, Regions};
 use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL, simplicity};
@@ -48,6 +48,7 @@ pub struct Edits {
 struct Noisy<'a> {
     raw: &'a [[u8; 4]],
     resolved: Vec<[u8; 4]>,
+    tally: Tally,
     /// Pixel da cui ognuno prende il colore: se stesso, lontano dai bordi.
     source: Vec<u32>,
     width: usize,
@@ -85,7 +86,7 @@ impl Noisy<'_> {
         let same = (self.noise * NOISY_COLOR).max(MIN_NOISY_COLOR) * scale;
         let limit = (self.noise * NOISY_MERGE).max(MIN_NOISY_MERGE) * scale;
 
-        let mut indexed = palette::build(&self.resolved, options.colors, same);
+        let mut indexed = self.tally.build(options.colors, same);
         let regions = segment(&mut indexed);
         if regions.areas.len() > 4 * MAX_REGIONS {
             return Err(Error::TooComplex);
@@ -176,12 +177,14 @@ impl Segmentation {
         if noise > 0.0 {
             pixels = denoise::smooth(pixels, width, height, noise);
             let source = denoise::climb(&pixels, width, height, noise);
+            let resolved: Vec<[u8; 4]> = source
+                .iter()
+                .map(|&i| unblend(&pixels[i as usize]))
+                .collect();
             let noisy = Noisy {
                 raw,
-                resolved: source
-                    .iter()
-                    .map(|&i| unblend(&pixels[i as usize]))
-                    .collect(),
+                tally: Tally::new(&resolved),
+                resolved,
                 source,
                 width,
                 height,

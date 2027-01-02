@@ -75,6 +75,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M13** SVG più leggeri, con lo stesso disegno
 - [x] **M14** Meno nodi nelle illustrazioni dipinte
 - [x] **M15** Sfumature radiali, anche ovali
+- [x] **M16** Conversione più veloce, con gli stessi risultati
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 
@@ -99,6 +100,8 @@ npm run dev
 ```
 
 Dopo la conversione si può toccare una forma, o un colore nel pannello, per unirla a un'altra, cambiare il colore o renderlo trasparente, con annulla e ripeti. I contorni che restano non si spostano. Numero di colori, area minima e dettaglio ridividono l'immagine, quindi si bloccano finché ci sono modifiche; le modifiche non si salvano tra una visita e l'altra.
+
+Servono Chrome o Edge 91, Firefox 114, Safari 16.4 o successivi: il WASM usa le istruzioni vettoriali.
 
 `npm run build` produce in `web/dist/` un sito statico, con le note di licenza delle librerie incluse. A ogni aggiornamento di `main` la CI lo pubblica su <https://haikuzen.github.io/simply-vectorize-it/>, se tutti i controlli passano.
 
