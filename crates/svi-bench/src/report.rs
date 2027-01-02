@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use crate::Result;
 use crate::corpus::{SIZES, Variant};
 use crate::metrics::{contour, mean, percentile};
-use crate::run::{CaseResult, Quality};
+use crate::run::{CaseResult, Quality, TILTED};
 
 const HEADER: &str = "| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |\n| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |\n";
 
@@ -67,7 +67,9 @@ pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<S
     let (synthetic, others): (Vec<&CaseResult>, Vec<&CaseResult>) =
         results.iter().partition(|r| r.size.is_some());
     let (photos, real): (Vec<&CaseResult>, Vec<&CaseResult>) =
-        others.into_iter().partition(|r| r.category == PHOTO);
+        others.into_iter().partition(|r| photographed(r));
+    let (tilted, photos): (Vec<&CaseResult>, Vec<&CaseResult>) =
+        photos.into_iter().partition(|r| r.category == TILTED);
     let cases: BTreeSet<&str> = synthetic.iter().map(|r| r.case.as_str()).collect();
     let mut out = String::from("# Benchmark di vettorizzazione\n\n");
     let _ = writeln!(
@@ -168,6 +170,18 @@ pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<S
         table(&mut out, &average.chain(single).collect::<Vec<_>>());
     }
 
+    if !tilted.is_empty() {
+        out.push_str("## Finte foto di sbieco\n\nRaddrizzate con gli angoli giusti, poi convertite. La seconda riga è la media delle stesse scene fotografate dritte.\n\n");
+        let straight = photos.iter().copied();
+        let straight = straight.filter(|r| r.engine == tilted[0].engine);
+        let mut groups = vec![
+            ("media di sbieco".to_owned(), tilted.clone()),
+            ("media dritte".to_owned(), straight.collect()),
+        ];
+        groups.extend(tilted.iter().map(|r| (r.case.clone(), vec![*r])));
+        table(&mut out, &groups);
+    }
+
     if !real.is_empty() {
         out.push_str("## Immagini reali\n\nManca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono all'immagine di ingresso, artefatti JPEG compresi.\n\n");
         let groups: Vec<_> = real
@@ -202,6 +216,10 @@ fn worst(out: &mut String, mut cases: Vec<&CaseResult>) {
 /// Categoria delle finte foto.
 const PHOTO: &str = "foto";
 
+fn photographed(r: &CaseResult) -> bool {
+    r.category == PHOTO || r.category == TILTED
+}
+
 fn resources(out: &mut String, results: &[CaseResult], engines: &BTreeSet<&str>) {
     out.push_str("## Tempo e memoria\n\nDipendono dalla macchina: confrontare solo valori della stessa esecuzione.\n\n| Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |\n| --- | --- | --: | --: | --: |\n");
     for engine in engines {
@@ -209,7 +227,7 @@ fn resources(out: &mut String, results: &[CaseResult], engines: &BTreeSet<&str>)
             let cases = || {
                 results
                     .iter()
-                    .filter(move |r| r.engine == *engine && r.size == size && r.category != PHOTO)
+                    .filter(move |r| r.engine == *engine && r.size == size && !photographed(r))
             };
             let mut times: Vec<f64> = cases().filter_map(|r| r.time_ms).collect();
             if times.is_empty() {

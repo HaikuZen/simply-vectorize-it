@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { back, convex, move, swap, turned, wanted, whole } from "../src/crop.ts";
 import { areas, extents, History, nearby, NONE, parse, Sheet, toggle } from "../src/edits.ts";
 import { stats, svgName } from "../src/stats.ts";
 import { fit, MAX_SCALE, pan, zoom } from "../src/view.ts";
@@ -146,4 +147,35 @@ test("la cronologia va avanti e indietro, e una modifica cancella il seguito", (
   history.push(3);
   history.redo();
   assert.deepEqual([history.now, history.canRedo], [3, false]);
+});
+
+test("gli angoli seguono i giri e tornano al loro posto", () => {
+  const size = { width: 200, height: 100 };
+  const corners = [[10, 5], [150, 0], [190, 80], [0, 100]] as const;
+  assert.deepEqual(turned(whole(size), 1, size), whole(swap(size)));
+  assert.deepEqual(turned(corners, 1, size), [[0, 0], [95, 10], [100, 150], [20, 190]]);
+  for (const turns of [0, 1, 2, 3]) {
+    assert.deepEqual(back(turned(corners, turns, size), turns, size), corners);
+  }
+});
+
+test("un angolo resta sull'immagine e non rovina l'area", () => {
+  const size = { width: 200, height: 100 };
+  const all = whole(size);
+  assert.deepEqual(move(all, 0, [-30, 12], size)[0], [0, 12]);
+  assert.deepEqual(move(all, 2, [500, 90], size)[2], [200, 90]);
+  // Oltre la diagonale tra i due vicini, o sopra un altro angolo.
+  assert.equal(move(all, 0, [150, 80], size), all);
+  assert.equal(move(all, 0, [200, 0], size), all);
+  assert.ok(convex(all));
+  assert.ok(!convex([all[0], all[3], all[2], all[1]]));
+});
+
+test("l'immagine intera e dritta non è un ritaglio", () => {
+  const size = { width: 200, height: 100 };
+  assert.equal(wanted(whole(size), 0, size), null);
+  assert.deepEqual(wanted(whole(size), 1, size), {
+    corners: [0, 0, 200, 0, 200, 100, 0, 100],
+    turns: 1,
+  });
 });

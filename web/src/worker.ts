@@ -2,7 +2,9 @@
 import { initSync, Parts, Picture, Settings as WasmSettings } from "../pkg/svi_wasm.js";
 import type {
   Converted,
+  Crop,
   Edits,
+  Framed,
   Opened,
   Parts as SentParts,
   Request,
@@ -13,7 +15,9 @@ import type {
 const send = (message: Response, transfer: Transferable[] = []) =>
   self.postMessage(message, { transfer });
 
-let picture: Picture | undefined;
+/** L'immagine aperta, e la parte da convertire se è ritagliata. */
+let original: Picture | undefined;
+let part: Picture | undefined;
 /** Segmentazione dell'ultima conversione, con i parametri da cui dipende. */
 let parts: Parts | undefined;
 let partsKey = "";
@@ -25,9 +29,10 @@ function forgetParts(): void {
 
 function open(file: ArrayBuffer): Opened {
   forgetParts();
-  picture?.free();
-  picture = undefined;
-  picture = Picture.decode(new Uint8Array(file));
+  part?.free();
+  original?.free();
+  part = original = undefined;
+  original = Picture.decode(new Uint8Array(file));
   const settings = new WasmSettings();
   const defaults: Settings = {
     colors: settings.colors ?? null,
@@ -41,11 +46,29 @@ function open(file: ArrayBuffer): Opened {
     paper: settings.paper,
   };
   settings.free();
+  const sheet = original.sheet();
+  return { ...framed(original), sheet: sheet ? [...sheet] : null, defaults };
+}
+
+function framed(picture: Picture): Framed {
   const rgba = picture.rgba() as Uint8Array<ArrayBuffer>;
-  return { width: picture.width, height: picture.height, rgba, defaults };
+  return { width: picture.width, height: picture.height, rgba };
+}
+
+function crop(wanted: Crop | null): Framed {
+  if (!original) throw new Error("nessuna immagine aperta");
+  // Se il ritaglio non è valido resta quello precedente.
+  const next = wanted
+    ? original.crop(Float64Array.from(wanted.corners), wanted.turns)
+    : undefined;
+  forgetParts();
+  part?.free();
+  part = next;
+  return framed(next ?? original);
 }
 
 function convert(wanted: Settings, edits: Edits): Converted {
+  const picture = part ?? original;
   if (!picture) throw new Error("nessuna immagine aperta");
   const settings = new WasmSettings();
   try {
@@ -95,6 +118,9 @@ self.addEventListener("message", ({ data }: MessageEvent<Request>) => {
   try {
     if (data.kind === "open") {
       const result = open(data.file);
+      send({ kind: "done", id, result }, [result.rgba.buffer]);
+    } else if (data.kind === "crop") {
+      const result = crop(data.crop);
       send({ kind: "done", id, result }, [result.rgba.buffer]);
     } else {
       const result = convert(data.settings, data.edits);

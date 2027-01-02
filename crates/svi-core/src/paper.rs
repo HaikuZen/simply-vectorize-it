@@ -9,7 +9,7 @@ use crate::RgbaImage;
 pub const WHITE: [u8; 4] = [255; 4];
 
 /// Lato dei blocchi su cui si stima la luce, e quanti almeno per lato.
-const BLOCK: usize = 8;
+pub const BLOCK: usize = 8;
 const MIN_BLOCKS: usize = 16;
 /// Cambiamento massimo tra due blocchi vicini di carta, in proporzione.
 const STEP: f32 = 0.06;
@@ -48,16 +48,16 @@ fn change(a: Color, b: Color) -> f32 {
 }
 
 /// Griglia di blocchi.
-struct Blocks {
-    side: usize,
-    columns: usize,
-    rows: usize,
+pub struct Blocks {
+    pub side: usize,
+    pub columns: usize,
+    pub rows: usize,
     colors: Vec<Color>,
 }
 
 impl Blocks {
     /// Colore della metà più chiara di ogni blocco: tra i tratti si vede la carta.
-    fn new(raw: &[[u8; 4]], width: usize, height: usize) -> Self {
+    pub fn new(raw: &[[u8; 4]], width: usize, height: usize) -> Self {
         let side = (width.min(height) / MIN_BLOCKS).clamp(1, BLOCK);
         let (columns, rows) = (width.div_ceil(side), height.div_ceil(side));
         let mut colors = Vec::with_capacity(columns * rows);
@@ -97,10 +97,15 @@ impl Blocks {
 
     /// Zona più grande e chiara in cui il colore cambia piano, con quelle che ne
     /// sono la parte in ombra.
-    fn paper(&self) -> Option<Vec<bool>> {
+    pub fn paper(&self) -> Option<Vec<bool>> {
+        self.papers(1).pop()
+    }
+
+    /// Le zone che possono essere carta, al più `most`, dalla più probabile.
+    pub fn papers(&self, most: usize) -> Vec<Vec<bool>> {
         let count = self.colors.len();
         let mut zone = vec![usize::MAX; count];
-        let (mut best, mut chosen) = (0.0, usize::MAX);
+        let mut best: Vec<(f32, usize, Color)> = Vec::new();
         let mut zones = Vec::new();
         for start in 0..count {
             if zone[start] != usize::MAX {
@@ -127,12 +132,28 @@ impl Blocks {
             }
             // Un tavolo può essere più grande del foglio, ma è più scuro.
             let score = sum(total) * sum(total) / size as f32;
-            zones.push((start, size, total.map(|c| c / size as f32)));
-            if size as f32 >= MIN_PAPER * count as f32 && score > best {
-                (best, chosen) = (score, start);
+            let color = total.map(|c| c / size as f32);
+            zones.push((start, size, color));
+            if size as f32 >= MIN_PAPER * count as f32 {
+                best.push((score, start, color));
             }
         }
-        let paper = zones.iter().find(|z| z.0 == chosen)?.2;
+        best.sort_by(|a, b| b.0.total_cmp(&a.0));
+        best.truncate(most);
+        let whole = |&(_, chosen, paper): &_| self.with_shadows(&zone, &zones, chosen, paper);
+        best.iter().map(whole).collect()
+    }
+
+    /// Una zona di carta con i suoi pezzi in ombra. `zone` dà la zona di ogni
+    /// blocco, `zones` nome, estensione e colore di ciascuna.
+    fn with_shadows(
+        &self,
+        zone: &[usize],
+        zones: &[(usize, usize, Color)],
+        chosen: usize,
+        paper: Color,
+    ) -> Vec<bool> {
+        let count = self.colors.len();
         let mut found: Vec<bool> = zone.iter().map(|&z| z == chosen).collect();
         // Un'ombra netta stacca un pezzo di foglio: ha la stessa tinta, e a
         // differenza di una zona grigia del disegno arriva da fuori.
@@ -158,10 +179,10 @@ impl Blocks {
             })
             .map(|z| z.0)
             .collect();
-        for (found, zone) in found.iter_mut().zip(&zone) {
+        for (found, zone) in found.iter_mut().zip(zone) {
             *found |= shadows.contains(zone);
         }
-        Some(found)
+        found
     }
 
     /// Luce su ogni blocco, anche dove la carta non si vede.
@@ -245,7 +266,7 @@ fn fill(cells: Vec<[f32; 4]>, columns: usize, rows: usize) -> Vec<Color> {
 
 /// Contorno convesso, in senso antiorario, dei blocchi di carta con quasi solo
 /// carta attorno.
-fn outline(blocks: &Blocks, paper: &[bool]) -> Vec<[f32; 2]> {
+pub fn outline(blocks: &Blocks, paper: &[bool]) -> Vec<[f32; 2]> {
     let mut points: Vec<[i64; 2]> = (0..paper.len())
         .filter(|&i| {
             let around = blocks.near(i, 1);
@@ -297,17 +318,21 @@ fn on_sheet(hull: &[[f32; 2]], last: [f32; 2], point: [f32; 2], margin: f32) -> 
     })
 }
 
-/// Il disegno su un foglio bianco, senza luce né tavolo. `None` se la carta non
-/// si trova.
-pub fn clean(image: &RgbaImage) -> Option<Vec<[u8; 4]>> {
-    let (width, height) = (image.width as usize, image.height as usize);
-    // La trasparenza vale come carta.
+/// I pixel su bianco: la trasparenza vale come carta.
+pub fn flatten(image: &RgbaImage) -> Vec<[u8; 4]> {
     let over = |c: &[u8; 4]| {
         let rest = 255 - u32::from(c[3]);
         let on = |v: u8| ((u32::from(v) * u32::from(c[3]) + 127) / 255 + rest) as u8;
         [on(c[0]), on(c[1]), on(c[2]), 255]
     };
-    let raw: Vec<[u8; 4]> = image.pixels.as_chunks::<4>().0.iter().map(over).collect();
+    image.pixels.as_chunks::<4>().0.iter().map(over).collect()
+}
+
+/// Il disegno su un foglio bianco, senza luce né tavolo. `None` se la carta non
+/// si trova.
+pub fn clean(image: &RgbaImage) -> Option<Vec<[u8; 4]>> {
+    let (width, height) = (image.width as usize, image.height as usize);
+    let raw = flatten(image);
     let blocks = Blocks::new(&raw, width, height);
     let mut paper = blocks.paper()?;
     let light = blocks.light(&mut paper);

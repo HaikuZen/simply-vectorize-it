@@ -99,7 +99,8 @@ export class Editor {
       if (index !== undefined) this.#recolor(parse(picker.value, this.#sheet!.color(index)));
     });
     window.addEventListener("keydown", (event) => {
-      if (panel.hidden || event.altKey) return;
+      // Mentre si ritaglia il pannello è fermo.
+      if (panel.hidden || panel.closest("[inert]") || event.altKey) return;
       const key = event.key.toLowerCase();
       if (event.ctrlKey || event.metaKey) {
         if (key !== "z" && key !== "y") return;

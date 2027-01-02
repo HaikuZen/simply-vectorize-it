@@ -93,6 +93,13 @@ impl Drawing {
         let raster = self.vector.render(side, side, true, true)?;
         jpeg(&photo::shoot(&raster, light), photo::SIZE, 90)
     }
+
+    /// La stessa scena fotografata di sbieco.
+    pub fn tilted(&self, light: Light) -> Result<RgbaImage> {
+        let side = photo::SIZE as usize;
+        let raster = self.vector.render(side, side, true, true)?;
+        jpeg(&photo::shoot_tilted(&raster, light), photo::TILTED, 90)
+    }
 }
 
 /// Comprime in JPEG 4:2:0 e decodifica.
@@ -159,6 +166,10 @@ pub fn photo_id(image: &str, light: Light) -> String {
     format!("{image}-{}", light.name())
 }
 
+pub fn tilted_id(image: &str, light: Light) -> String {
+    format!("{image}-{}-sbieco", light.name())
+}
+
 /// Impronte dei pixel di ingresso di ogni caso sintetico e di ogni finta foto.
 pub fn hashes(drawings: &[Drawing], on_paper: &[Drawing]) -> Result<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
@@ -167,6 +178,8 @@ pub fn hashes(drawings: &[Drawing], on_paper: &[Drawing]) -> Result<BTreeMap<Str
             let image = drawing.photo(light)?;
             let id = photo_id(&drawing.entry.id, light);
             out.insert(id, hex_digest(image.pixels()));
+            let id = tilted_id(&drawing.entry.id, light);
+            out.insert(id, hex_digest(drawing.tilted(light)?.pixels()));
         }
     }
     for drawing in drawings {

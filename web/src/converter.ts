@@ -1,13 +1,13 @@
 // Ciclo di vita del worker. Una conversione in WASM non si può fermare
 // dall'interno: per interromperla si sostituisce il worker.
-import type { Converted, Edits, Opened, Request, Response, Settings } from "./protocol.ts";
+import type { Converted, Crop, Edits, Framed, Opened, Request, Response, Settings } from "./protocol.ts";
 
 /** La richiesta è stata annullata o sostituita da una più recente. */
 export class Cancelled extends Error {}
 
 interface Pending {
   id: number;
-  resolve(result: Opened | Converted): void;
+  resolve(result: Opened | Framed | Converted): void;
   reject(error: Error): void;
 }
 
@@ -17,7 +17,8 @@ export class Converter {
   #worker: Worker | undefined;
   #pending: Pending | undefined;
   #file: ArrayBuffer | undefined;
-  /** Il worker attuale ha già decodificato `#file`. */
+  #crop: Crop | null = null;
+  /** Il worker attuale ha già decodificato e ritagliato `#file`. */
   #loaded = false;
   #next = 0;
   #turn = 0;
@@ -36,15 +37,26 @@ export class Converter {
     this.#loaded = false;
     const opened = await this.#open(file, this.#turn);
     this.#file = file;
+    this.#crop = null;
+    this.#loaded = true;
     return opened;
+  }
+
+  /** Ritaglia l'ultimo file aperto: vale per le conversioni successive. */
+  async crop(crop: Crop | null): Promise<Framed> {
+    this.cancel();
+    const turn = this.#turn;
+    await this.#load(turn);
+    const framed = await this.#call<Framed>((id) => ({ kind: "crop", id, crop }), turn);
+    this.#crop = crop;
+    return framed;
   }
 
   /** Converte l'ultimo file aperto, annullando la conversione in corso. */
   async convert(settings: Settings, edits: Edits): Promise<Converted> {
     this.cancel();
     const turn = this.#turn;
-    if (!this.#file) throw new Error("nessuna immagine aperta");
-    if (!this.#loaded) await this.#open(this.#file, turn);
+    await this.#load(turn);
     return this.#call<Converted>((id) => ({ kind: "convert", id, settings, edits }), turn);
   }
 
@@ -53,13 +65,21 @@ export class Converter {
     if (this.#pending) this.#stop(new Cancelled());
   }
 
-  async #open(file: ArrayBuffer, turn: number): Promise<Opened> {
-    const opened = await this.#call<Opened>((id) => ({ kind: "open", id, file }), turn);
-    this.#loaded = true;
-    return opened;
+  #open(file: ArrayBuffer, turn: number): Promise<Opened> {
+    return this.#call<Opened>((id) => ({ kind: "open", id, file }), turn);
   }
 
-  async #call<T extends Opened | Converted>(
+  /** Un worker nuovo non conosce ancora l'immagine né il suo ritaglio. */
+  async #load(turn: number): Promise<void> {
+    if (!this.#file) throw new Error("nessuna immagine aperta");
+    if (this.#loaded) return;
+    await this.#open(this.#file, turn);
+    const crop = this.#crop;
+    if (crop) await this.#call<Framed>((id) => ({ kind: "crop", id, crop }), turn);
+    this.#loaded = true;
+  }
+
+  async #call<T extends Opened | Framed | Converted>(
     request: (id: number) => Request,
     turn: number,
   ): Promise<T> {

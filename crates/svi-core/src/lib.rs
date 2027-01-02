@@ -8,6 +8,7 @@
 //! sfumature sono regioni riempite con una sfumatura lineare.
 
 mod color;
+mod crop;
 mod denoise;
 mod edge;
 mod fit;
@@ -27,12 +28,14 @@ mod radial;
 mod refine;
 mod regions;
 mod segmentation;
+mod sheet;
 mod strand;
 mod svg;
 mod topology;
 
 use std::fmt;
 
+pub use crop::Crop;
 pub use segmentation::{Drawing, Edits, Segmentation};
 
 /// Regioni massime dopo la fusione di quelle piccole: oltre, l'SVG sarebbe
@@ -191,6 +194,8 @@ pub enum Error {
         actual: u64,
     },
     InvalidOption(&'static str),
+    /// L'area da ritagliare non è valida.
+    InvalidCrop(&'static str),
     /// La modifica non corrisponde alla segmentazione.
     InvalidEdit(&'static str),
     /// Troppe regioni distinte per un SVG utilizzabile.
@@ -208,6 +213,7 @@ impl fmt::Display for Error {
                 write!(f, "attesi {expected} byte RGBA, ricevuti {actual}")
             }
             Self::InvalidOption(message) => write!(f, "parametro non valido: {message}"),
+            Self::InvalidCrop(message) => write!(f, "ritaglio non valido: {message}"),
             Self::InvalidEdit(message) => write!(f, "modifica non valida: {message}"),
             Self::TooComplex => write!(
                 f,
