@@ -247,6 +247,22 @@
       "descrizione": "Strisce di tinte uniformi in ordine di chiarezza",
       "origine": "Scritto per questo progetto",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "marina",
+      "file": "incisione/marina.svg",
+      "categoria": "incisione",
+      "descrizione": "Marina a tratti sottili, quattro inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "pera",
+      "file": "incisione/pera.svg",
+      "categoria": "incisione",
+      "descrizione": "Pera ombreggiata a tratti incrociati, tre inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }

@@ -21,6 +21,7 @@ mod mixture;
 mod palette;
 mod path;
 mod primitive;
+mod print;
 mod radial;
 mod refine;
 mod regions;

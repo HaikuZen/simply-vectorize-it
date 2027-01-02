@@ -1,13 +1,13 @@
 # Benchmark
 
-- `corpus/synthetic/`: 29 SVG originali. I raster non sono nel repository: si rigenerano e `hashes.json` ne verifica i pixel.
+- `corpus/synthetic/`: 33 SVG originali. I raster non sono nel repository: si rigenerano e `hashes.json` ne verifica i pixel.
 - `corpus/real/`: immagini reali, senza SVG originale. Comprende quattro illustrazioni dipinte, una senza testo per scoprire le lettere riconosciute dove non ci sono.
 - `reference/`: SVG prodotti da motori esterni, aggiunti a mano. `vector-magic/` copre `re-bastoni` e `re-denari`.
 - `baseline/`: risultati di VTracer e di `svi` all'ultima tappa, da confrontare con ogni versione successiva.
 
 ## Casi
 
-Ogni SVG diventa un'immagine quadrata di 48, 128, 256 e 512 px in quattro varianti: 29 × 4 × 4 = 464 casi.
+Ogni SVG diventa un'immagine quadrata di 48, 128, 256 e 512 px in quattro varianti: 33 × 4 × 4 = 528 casi.
 
 | Variante | Ingresso |
 | --- | --- |
@@ -33,8 +33,8 @@ Il riferimento è sempre l'SVG originale, mai l'ingresso degradato. JPEG non ha 
 - La distanza dei contorni sottostima leggermente gli spostamenti: il report riporta la misura su spostamenti noti.
 - Le distanze sono limitate al 10% del lato. Un contorno perso del tutto pesa quindi di più nelle immagini grandi: guardare anche la quota oltre 1 px.
 - Un salto inferiore a 8/255 non conta come contorno, né nel riferimento né nel risultato.
-- Sulle immagini reali, riprodurre gli artefatti JPEG migliora ΔE e SSIM. Lì vanno letti insieme al numero di nodi.
-- Le medie delle immagini reali si confrontano solo a parità di corpus: cinque sono state aggiunte dopo la tappa M6, quattro (`verdechiaro`, `volpe-cuoca`, `birra-del-molo`, `icone-lucide`) nella M17. Lo stesso vale per i casi sintetici: `bottone`, `pillola` e `biglia` ci sono dalla tappa M15, `anelli` e `strisce` dalla M18. Questi due sono tinte uniformi in ordine: non devono diventare una sfumatura.
+- Sulle immagini reali, riprodurre gli artefatti JPEG migliora ΔE e SSIM. Lì vanno letti insieme al numero di nodi. Nei tratteggi il ΔE premia addirittura le toppe grigie, o l'assenza del tratto, rispetto a un tratto sottile a colore pieno: per quelli decidono `marina` e `pera`, di cui si conosce il disegno esatto.
+- Le medie delle immagini reali si confrontano solo a parità di corpus: cinque sono state aggiunte dopo la tappa M6, quattro (`verdechiaro`, `volpe-cuoca`, `birra-del-molo`, `icone-lucide`) nella M17. Lo stesso vale per i casi sintetici: `bottone`, `pillola` e `biglia` ci sono dalla tappa M15, `anelli` e `strisce` dalla M18. Questi due sono tinte uniformi in ordine: non devono diventare una sfumatura. `marina` e `pera`, disegni a tratteggio, ci sono dalla M19.
 - Il corpus sintetico è geometrico e scritto per questo progetto: non rappresenta da solo i loghi reali.
 
 I JPEG del corpus sono prodotti con `jpeg-encoder`. This software is based in part on the work of the Independent JPEG Group.
