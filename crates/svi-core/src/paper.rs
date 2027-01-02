@@ -5,6 +5,7 @@
 //! il disegno e si divide: resta il colore dell'inchiostro su un foglio bianco.
 
 use crate::RgbaImage;
+use crate::hatch::Crowded;
 
 pub const WHITE: [u8; 4] = [255; 4];
 
@@ -28,6 +29,8 @@ const DIMMED: f32 = 0.97;
 const SPREAD: usize = 2;
 /// Quota minima dell'immagine occupata dalla carta.
 const MIN_PAPER: f32 = 0.1;
+/// Quota minima di blocchi senza tratteggio fitto per ricavarne la luce.
+const MIN_KNOWN: f32 = 0.05;
 /// Margine tolto lungo il bordo del foglio, in blocchi.
 const MARGIN: f32 = 0.75;
 /// Da quante volte la grana in giù la carta è bianca, e al massimo di quanto.
@@ -203,6 +206,36 @@ impl Blocks {
         self.spread(&wider)
     }
 
+    /// In una grande zona fitta la carta non si vede mai pulita: la luce viene da
+    /// fuori, e quei blocchi non contano più come carta.
+    fn light_beside(
+        &self,
+        crowded: &Crowded,
+        paper: &mut [bool],
+        light: &mut [Color],
+        width: usize,
+        height: usize,
+    ) {
+        let middle = |at: usize, size: usize| (at * self.side + self.side / 2).min(size - 1);
+        let known: Vec<bool> = (0..paper.len())
+            .map(|i| {
+                let x = middle(i % self.columns, width);
+                let y = middle(i / self.columns, height);
+                paper[i] && !crowded.at(x, y)
+            })
+            .collect();
+        let count = known.iter().filter(|&&k| k).count();
+        if (count as f32) < MIN_KNOWN * known.len() as f32 {
+            return;
+        }
+        for (light, outer) in light.iter_mut().zip(self.spread(&known)) {
+            if sum(outer) > sum(*light) {
+                *light = outer;
+            }
+        }
+        paper.copy_from_slice(&known);
+    }
+
     /// Media dei blocchi noti vicini; dove non ce ne sono, di quelli più lontani.
     fn spread(&self, known: &[bool]) -> Vec<Color> {
         let base = (0..known.len())
@@ -330,14 +363,26 @@ pub fn flatten(image: &RgbaImage) -> Vec<[u8; 4]> {
 
 /// Il disegno su un foglio bianco, senza luce né tavolo. `None` se la carta non
 /// si trova.
-pub fn clean(image: &RgbaImage) -> Option<Vec<[u8; 4]>> {
+pub fn clean(image: &RgbaImage) -> Option<(Vec<[u8; 4]>, Option<Crowded>)> {
     let (width, height) = (image.width as usize, image.height as usize);
     let raw = flatten(image);
     let blocks = Blocks::new(&raw, width, height);
     let mut paper = blocks.paper()?;
-    let light = blocks.light(&mut paper);
+    let mut light = blocks.light(&mut paper);
     let hull = outline(&blocks, &paper);
     let (columns, side) = (blocks.columns, blocks.side);
+    let crowded = {
+        let under = |i: usize| sum(light[i / width / side * columns + i % width / side]).max(1.0);
+        let share = |(i, c): (usize, &[u8; 4])| {
+            let [r, g, b, _] = c.map(f32::from);
+            ((r + g + b) / under(i)).min(1.0)
+        };
+        let shares: Vec<f32> = raw.iter().enumerate().map(share).collect();
+        Crowded::find(&shares, width, height)
+    };
+    if let Some(crowded) = &crowded {
+        blocks.light_beside(crowded, &mut paper, &mut light, width, height);
+    }
     let last = [columns - 1, blocks.rows - 1];
 
     // Ogni pixel in rapporto alla luce, graduale tra il centro di un blocco e l'altro.
@@ -396,7 +441,8 @@ pub fn clean(image: &RgbaImage) -> Option<Vec<[u8; 4]>> {
         let [r, g, b] = c.map(|v| (v / white * 255.0).round().min(255.0) as u8);
         [r, g, b, 255]
     };
-    Some(seen.iter().enumerate().map(level).collect())
+    let pixels = seen.iter().enumerate().map(level).collect();
+    Some((pixels, crowded))
 }
 
 #[cfg(test)]
@@ -441,7 +487,7 @@ mod tests {
 
     /// Ogni pixel, lontano dal margine del foglio, deve essere carta o inchiostro.
     fn check(image: &RgbaImage) {
-        let sheet = clean(image).unwrap();
+        let (sheet, _) = clean(image).unwrap();
         for (i, c) in sheet.iter().enumerate() {
             let (x, y) = (i % WIDTH, i / WIDTH);
             let ink = drawing(x, y) == INK;
@@ -477,9 +523,51 @@ mod tests {
                 PAPER
             }
         };
-        let sheet = clean(&photo(grey, |_, _| 1.0)).unwrap();
+        let (sheet, _) = clean(&photo(grey, |_, _| 1.0)).unwrap();
         assert!(sheet[100 * WIDTH + 120][0] < 150);
         assert_eq!(sheet[40 * WIDTH + 120], WHITE);
+    }
+
+    /// Un reticolo di tratti larghi un pixel ogni quattro e, sotto, una riga piena.
+    fn hatched(x: usize, y: usize) -> [f32; 3] {
+        let crossed = (60..180).contains(&x) && (50..130).contains(&y);
+        let bar = (60..180).contains(&x) && (145..155).contains(&y);
+        if on_table(x, y) {
+            TABLE
+        } else if bar || crossed && (x % 4 == 0 || y % 4 == 0) {
+            INK
+        } else {
+            PAPER
+        }
+    }
+
+    #[test]
+    fn crowded_strokes_are_divided_at_double_size() {
+        let options = crate::Options {
+            paper: true,
+            ..Default::default()
+        };
+        let segment = |image: &RgbaImage| crate::Segmentation::new(image, &options).unwrap();
+        let image = photo(hatched, |x, _| 1.0 - x as f32 / 900.0);
+        let crossed = segment(&image);
+        assert_eq!(crossed.scale(), 2);
+        assert_eq!(crossed.labels().len(), 4 * WIDTH * HEIGHT);
+        // Un solo inchiostro, e quasi ogni maglia del reticolo resta aperta.
+        assert_eq!(crossed.palette().len(), 2);
+        let holes = crossed.colors()[1..].iter().filter(|&&c| c == 0).count();
+        assert!(holes > 500, "{holes}");
+        let svg = crossed.draw(&Default::default(), &options).unwrap().svg;
+        let size = format!("width=\"{WIDTH}\" height=\"{HEIGHT}\"");
+        let view = format!("viewBox=\"0 0 {} {}\"", 2 * WIDTH, 2 * HEIGHT);
+        assert!(
+            svg.contains(&size) && svg.contains(&view),
+            "{}",
+            &svg[..200]
+        );
+
+        let simple = segment(&photo(drawing, |_, _| 1.0));
+        assert_eq!(simple.scale(), 1);
+        assert_eq!(simple.labels().len(), WIDTH * HEIGHT);
     }
 
     #[test]

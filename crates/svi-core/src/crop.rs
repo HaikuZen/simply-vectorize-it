@@ -83,6 +83,33 @@ fn weights(t: f32) -> [f32; 4] {
     ]
 }
 
+/// Immagine con lati doppi.
+pub fn double<const K: usize>(pixels: &[[f32; K]], width: usize, height: usize) -> Vec<[f32; K]> {
+    // I due pixel nuovi stanno a un quarto di pixel dal centro di quello vecchio.
+    let sides = [(-2, weights(0.75)), (-1, weights(0.25))];
+    // Pixel nuovo in posizione `to`, lungo una fila di `count` letta con `read`.
+    let mix = |to: usize, count: usize, read: &dyn Fn(usize) -> [f32; K]| {
+        let (first, weights) = sides[to % 2];
+        let mut sum = [0.0; K];
+        for (k, weight) in (0..).zip(weights) {
+            let at = (to / 2) as isize + first + k;
+            let c = read(at.clamp(0, count as isize - 1) as usize);
+            (0..K).for_each(|n| sum[n] += c[n] * weight);
+        }
+        sum
+    };
+    let wide: Vec<[f32; K]> = pixels
+        .chunks(width)
+        .flat_map(|row| (0..2 * width).map(move |x| mix(x, width, &|at| row[at])))
+        .collect();
+    (0..4 * pixels.len())
+        .map(|i| {
+            let (x, y) = (i % (2 * width), i / (2 * width));
+            mix(y, height, &|at| wide[at * 2 * width + x])
+        })
+        .collect()
+}
+
 impl RgbaImage {
     /// L'immagine intera, senza giri.
     pub fn whole(&self) -> [[f64; 2]; 4] {

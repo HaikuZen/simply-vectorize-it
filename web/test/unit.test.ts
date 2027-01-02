@@ -57,6 +57,7 @@ test("il file scaricato prende il nome dell'originale", () => {
 
 /** Quattro regioni su una riga: rosso, blu, rosso, trasparente. */
 const parts = {
+  scale: 1,
   labels: Uint32Array.of(1, 1, 1, 2, 2, 3, 4),
   colors: Uint16Array.of(0, 0, 1, 0, 2),
   palette: Uint8Array.of(255, 0, 0, 255, 0, 0, 255, 255, 9, 9, 9, 0),
