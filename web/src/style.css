@@ -171,13 +171,14 @@ main {
   min-width: 0;
   min-height: 0;
   padding: 12px 16px 16px;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -199,6 +200,7 @@ figcaption span,
 }
 
 .panes {
+  flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -237,6 +239,92 @@ figcaption span {
 
 #original {
   display: none;
+}
+
+.crop-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.crop-bar p {
+  flex: 1 1 16em;
+  margin: 0;
+}
+
+/* Gli angoli stanno sopra il riquadro, che resta da spostare e ingrandire. */
+.pane,
+.cropper {
+  grid-area: 2 / 1;
+}
+
+.cropper {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid transparent;
+  pointer-events: none;
+}
+
+.cropper svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.shade {
+  fill: rgb(0 0 0 / 0.5);
+}
+
+.edge {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.corner {
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent) 0 7px, #fff 7.5px 10px, transparent 10.5px);
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.lens {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 120px;
+  height: 120px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.5);
+}
+
+.lens.right {
+  left: auto;
+  right: 8px;
+}
+
+.panes.cropping {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cropping figure:last-child {
+  display: none;
+}
+
+.side[inert] {
+  opacity: 0.45;
 }
 
 /* Da telefono i riquadri coprono quasi tutto lo schermo. */
@@ -494,10 +582,6 @@ progress {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .stage {
-    grid-template-rows: auto auto;
-  }
-
   .pane {
     height: 52dvh;
   }
@@ -535,6 +619,14 @@ progress {
 
   .toolbar output {
     min-width: 3em;
+  }
+
+  .crop-bar {
+    scroll-margin-top: 8px;
+  }
+
+  .crop-bar p {
+    flex-basis: 100%;
   }
 
   .toolbar button {

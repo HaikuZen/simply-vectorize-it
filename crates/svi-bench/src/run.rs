@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use svi_cli::Engine;
-use svi_core::RgbaImage;
+use svi_core::{Crop, Limits, RgbaImage};
 
 use crate::Result;
 use crate::alloc::peak_during;
@@ -90,6 +90,9 @@ impl Quality {
         ]
     }
 }
+
+/// Categoria delle finte foto di sbieco.
+pub const TILTED: &str = "sbieco";
 
 /// Contro cosa si misura un gruppo di casi.
 enum Subject<'a> {
@@ -350,6 +353,10 @@ pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
             }));
         }
     }
+    let frame = Crop {
+        corners: photo::frame(),
+        turns: 0,
+    };
     for drawing in &on_paper {
         let mut jobs = Vec::new();
         for light in Light::ALL {
@@ -357,6 +364,12 @@ pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
             let id = corpus::photo_id(&entry.id, light);
             let case = case(entry, id, None, light.name());
             jobs.extend(runner.convert(&Engine::PHOTO, &case, &drawing.photo(light)?));
+            // Di sbieco, raddrizzata con gli angoli giusti.
+            let mut case = case;
+            case.case = corpus::tilted_id(&entry.id, light);
+            case.category = TILTED.to_owned();
+            let straight = drawing.tilted(light)?.crop(&frame, &Limits::default())?;
+            jobs.extend(runner.convert(&[Engine::SviPaper], &case, &straight));
         }
         units.push(Unit {
             subject: Subject::Synthetic {

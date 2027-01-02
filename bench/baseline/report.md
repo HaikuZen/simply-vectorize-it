@@ -195,6 +195,23 @@ Il riferimento è il disegno su bianco, senza luce, grana né tavolo.
 | tazza-finestra · vtracer | 1 | 17,67 | 45,96 | 15,97 | 17,78 | 0,8609 | 1,80 | 0,507 (4,8%) | 29,088 (60,7%) | 6130 | 438 | 0,0 | 0,0 |
 | tazza-lampada · vtracer | 1 | 29,06 | 81,41 | 18,93 | 29,73 | 0,7921 | 0,89 | 0,425 (2,7%) | 14,399 (52,8%) | 5259 | 412 | 0,0 | 0,0 |
 
+## Finte foto di sbieco
+
+Raddrizzate con gli angoli giusti, poi convertite. La seconda riga è la media delle stesse scene fotografate dritte.
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| media di sbieco | 8 | 0,79 | 5,15 | 4,83 | 0,40 | 0,9932 | 0,00 | 0,132 (0,5%) | 0,110 (0,1%) | 474 | 38 | 0,0 | 0,0 |
+| media dritte | 8 | 0,72 | 4,78 | 4,10 | 0,40 | 0,9948 | 0,00 | 0,108 (0,3%) | 0,094 (0,1%) | 383 | 38 | 0,0 | 0,0 |
+| casa-finestra-sbieco | 1 | 0,85 | 7,03 | 4,47 | 0,29 | 0,9886 | 0,00 | 0,182 (1,3%) | 0,106 (0,1%) | 555 | 75 | 0,0 | 0,0 |
+| casa-lampada-sbieco | 1 | 1,12 | 8,08 | 5,36 | 0,47 | 0,9866 | 0,00 | 0,189 (1,4%) | 0,117 (0,2%) | 567 | 75 | 0,0 | 0,0 |
+| foglie-finestra-sbieco | 1 | 0,67 | 3,38 | 4,97 | 0,28 | 0,9952 | 0,00 | 0,124 (0,4%) | 0,117 (0,1%) | 470 | 8 | 0,0 | 0,0 |
+| foglie-lampada-sbieco | 1 | 0,76 | 4,31 | 5,34 | 0,34 | 0,9954 | 0,00 | 0,116 (0,5%) | 0,107 (0,1%) | 492 | 9 | 0,0 | 0,0 |
+| gatto-finestra-sbieco | 1 | 0,40 | 3,74 | 3,89 | 0,12 | 0,9957 | 0,00 | 0,090 (0,2%) | 0,088 (0,0%) | 486 | 48 | 0,0 | 0,0 |
+| gatto-lampada-sbieco | 1 | 0,43 | 3,99 | 4,23 | 0,14 | 0,9955 | 0,00 | 0,092 (0,1%) | 0,090 (0,0%) | 448 | 47 | 0,0 | 0,0 |
+| tazza-finestra-sbieco | 1 | 0,95 | 4,64 | 5,11 | 0,67 | 0,9937 | 0,00 | 0,147 (0,3%) | 0,144 (0,2%) | 402 | 24 | 0,0 | 0,0 |
+| tazza-lampada-sbieco | 1 | 1,13 | 6,04 | 5,23 | 0,86 | 0,9948 | 0,00 | 0,114 (0,2%) | 0,112 (0,1%) | 370 | 22 | 0,0 | 0,0 |
+
 ## Immagini reali
 
 Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono all'immagine di ingresso, artefatti JPEG compresi.
@@ -253,20 +270,20 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
 | svi | 48 px | 1,7 | 10,4 | 0,3 |
-| svi | 128 px | 6,2 | 50,1 | 1,7 |
-| svi | 256 px | 18,8 | 126,8 | 6,8 |
-| svi | 512 px | 67,5 | 218,1 | 25,4 |
-| svi | reali | 906,1 | 1953,9 | 69,8 |
+| svi | 128 px | 6,2 | 50,0 | 1,7 |
+| svi | 256 px | 18,8 | 127,0 | 6,8 |
+| svi | 512 px | 68,6 | 219,1 | 25,4 |
+| svi | reali | 971,6 | 2020,0 | 69,8 |
 | vtracer | 48 px | 0,7 | 2,6 | 0,8 |
-| vtracer | 128 px | 2,3 | 15,7 | 3,2 |
-| vtracer | 256 px | 6,6 | 49,0 | 6,9 |
-| vtracer | 512 px | 22,1 | 148,5 | 27,3 |
-| vtracer | reali | 762,7 | 3668,0 | 200,4 |
-| vtracer-cutout | 48 px | 0,7 | 2,2 | 0,8 |
-| vtracer-cutout | 128 px | 2,3 | 12,9 | 3,2 |
-| vtracer-cutout | 256 px | 6,7 | 43,8 | 6,9 |
-| vtracer-cutout | 512 px | 22,2 | 146,8 | 27,3 |
-| vtracer-cutout | reali | 689,2 | 3438,2 | 200,4 |
+| vtracer | 128 px | 2,3 | 15,3 | 3,2 |
+| vtracer | 256 px | 6,6 | 48,8 | 6,9 |
+| vtracer | 512 px | 22,3 | 152,2 | 27,3 |
+| vtracer | reali | 763,0 | 3898,5 | 200,4 |
+| vtracer-cutout | 48 px | 0,7 | 2,1 | 0,8 |
+| vtracer-cutout | 128 px | 2,3 | 12,8 | 3,2 |
+| vtracer-cutout | 256 px | 6,8 | 44,0 | 6,9 |
+| vtracer-cutout | 512 px | 22,8 | 150,3 | 27,3 |
+| vtracer-cutout | reali | 680,6 | 3560,6 | 200,4 |
 
 ## Precisione della distanza dei contorni
 

@@ -15,11 +15,24 @@ export interface Settings {
   paper: boolean;
 }
 
-export interface Opened {
+export interface Framed {
   width: number;
   height: number;
   rgba: Uint8Array<ArrayBuffer>;
+}
+
+export interface Opened extends Framed {
+  /** Angoli del foglio, se ne riconosce uno: `x` e `y` di ciascuno. */
+  sheet: number[] | null;
   defaults: Settings;
+}
+
+/** Area da raddrizzare, sull'immagine di partenza. */
+export interface Crop {
+  /** `x` e `y` dei quattro angoli, in senso orario da quello in alto a sinistra. */
+  corners: number[];
+  /** Quarti di giro in senso orario, dopo il ritaglio. */
+  turns: number;
 }
 
 /** Divisione dell'immagine in regioni, numerate da 1. */
@@ -56,9 +69,11 @@ export interface Converted {
 export type Request =
   | { kind: "start"; module: WebAssembly.Module }
   | { kind: "open"; id: number; file: ArrayBuffer }
+  /** Sostituisce il ritaglio precedente; `null` riprende l'immagine intera. */
+  | { kind: "crop"; id: number; crop: Crop | null }
   | { kind: "convert"; id: number; settings: Settings; edits: Edits };
 
 export type Response =
-  | { kind: "done"; id: number; result: Opened | Converted }
+  | { kind: "done"; id: number; result: Opened | Framed | Converted }
   /** `fatal`: il WASM si è interrotto e il worker va sostituito. */
   | { kind: "failed"; id: number; message: string; fatal: boolean };

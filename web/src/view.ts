@@ -15,10 +15,12 @@ export interface View {
 
 export const MAX_SCALE = 64;
 const MARGIN = 16;
+/** Attorno a un'immagine da ritagliare: lascia spazio agli angoli. */
+export const CROP_MARGIN = 28;
 
 /** L'immagine intera al centro, ingrandita solo se è piccola. */
-export function fit(pane: Size, image: Size): View {
-  const room = (side: number) => Math.max(side - 2 * MARGIN, 1);
+export function fit(pane: Size, image: Size, margin = MARGIN): View {
+  const room = (side: number) => Math.max(side - 2 * margin, 1);
   const scale = Math.min(
     room(pane.width) / image.width,
     room(pane.height) / image.height,

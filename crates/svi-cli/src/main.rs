@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use svi_cli::{Engine, Error, decode, vectorize};
-use svi_core::{Limits, Options};
+use svi_core::{Crop, Limits, Options, RgbaImage};
 
 /// Simply Vectorize It: da immagine raster a SVG.
 #[derive(Parser)]
@@ -24,7 +24,56 @@ enum Command {
         engine: EngineArg,
         #[command(flatten)]
         tuning: Tuning,
+        #[command(flatten)]
+        framing: Framing,
     },
+}
+
+/// Vale per tutti i motori.
+#[derive(Args)]
+struct Framing {
+    /// Ritaglia un'area e la raddrizza: `auto` cerca un foglio fotografato,
+    /// altrimenti `x,y` dei quattro angoli in pixel, in senso orario da quello che
+    /// va in alto a sinistra: `x1,y1,x2,y2,x3,y3,x4,y4`.
+    #[arg(long, value_parser = corners, allow_hyphen_values = true)]
+    crop: Option<Area>,
+    /// Gira l'immagine in senso orario, dopo il ritaglio.
+    #[arg(long, default_value = "0", value_parser = ["0", "90", "180", "270"])]
+    rotate: String,
+}
+
+#[derive(Clone, Copy)]
+enum Area {
+    Sheet,
+    Corners([[f64; 2]; 4]),
+}
+
+fn corners(text: &str) -> Result<Area, String> {
+    if text == "auto" {
+        return Ok(Area::Sheet);
+    }
+    let values: Result<Vec<f64>, _> = text.split(',').map(|v| v.trim().parse()).collect();
+    match values.as_deref() {
+        Ok(&[a, b, c, d, e, f, g, h]) => Ok(Area::Corners([[a, b], [c, d], [e, f], [g, h]])),
+        _ => Err("servono `auto` oppure otto numeri separati da virgole".to_owned()),
+    }
+}
+
+impl Framing {
+    fn apply(&self, image: RgbaImage) -> Result<RgbaImage, Error> {
+        let turns = (self.rotate.parse::<u16>().unwrap_or(0) / 90) as u8;
+        let corners = match self.crop {
+            None if turns == 0 => return Ok(image),
+            None => image.whole(),
+            Some(Area::Corners(corners)) => corners,
+            Some(Area::Sheet) => image
+                .sheet()
+                .ok_or_else(|| Error("foglio non trovato: indicare gli angoli".to_owned()))?,
+        };
+        image
+            .crop(&Crop { corners, turns }, &Limits::default())
+            .map_err(|error| Error(error.to_string()))
+    }
 }
 
 #[derive(Args)]
@@ -77,8 +126,9 @@ fn main() -> ExitCode {
         output,
         engine,
         tuning,
+        framing,
     } = Cli::parse().command;
-    match convert(&input, &output, engine, &tuning) {
+    match convert(&input, &output, engine, &tuning, &framing) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("errore: {error}");
@@ -87,10 +137,16 @@ fn main() -> ExitCode {
     }
 }
 
-fn convert(input: &Path, output: &Path, engine: EngineArg, tuning: &Tuning) -> Result<(), Error> {
+fn convert(
+    input: &Path,
+    output: &Path,
+    engine: EngineArg,
+    tuning: &Tuning,
+    framing: &Framing,
+) -> Result<(), Error> {
     let bytes =
         std::fs::read(input).map_err(|error| Error(format!("{}: {error}", input.display())))?;
-    let image = decode(&bytes, &Limits::default())?;
+    let image = framing.apply(decode(&bytes, &Limits::default())?)?;
     let svg = match engine {
         EngineArg::Svi => {
             let options = Options {

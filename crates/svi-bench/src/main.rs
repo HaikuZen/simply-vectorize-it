@@ -159,6 +159,8 @@ fn export_inputs(
         for light in Light::ALL {
             let name = corpus::photo_id(&drawing.entry.id, light);
             save(name, drawing.photo(light)?)?;
+            let name = corpus::tilted_id(&drawing.entry.id, light);
+            save(name, drawing.tilted(light)?)?;
         }
     }
     for drawing in drawings {

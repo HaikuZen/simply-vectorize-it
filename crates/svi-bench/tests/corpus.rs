@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::slice::from_ref;
 
+use svi_bench::photo::{self, Light};
 use svi_bench::{corpus, report, run};
 
 fn root() -> &'static Path {
@@ -59,3 +60,28 @@ fn comparison_detects_changes() {
 }
 
 const SQUARE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><path d="M2 2H8V8H2Z"/></svg>"#;
+
+/// Gli angoli proposti per il ritaglio, su foto di cui si conoscono.
+#[test]
+fn sheets_are_found() {
+    let side = f64::from(photo::SIZE);
+    let straight = photo::SHEET.map(|p| p.map(|v| v * side));
+    for drawing in corpus::on_paper(root()).unwrap() {
+        for light in Light::ALL {
+            for (image, corners) in [
+                (drawing.photo(light).unwrap(), straight),
+                (drawing.tilted(light).unwrap(), photo::tilted_sheet()),
+            ] {
+                let name = format!("{} {}", drawing.entry.id, light.name());
+                let found = image
+                    .sheet()
+                    .unwrap_or_else(|| panic!("{name}: niente foglio"));
+                for (a, b) in corners.iter().zip(found) {
+                    let gap = (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
+                    println!("{name} {gap:.1}");
+                    assert!(gap < 10.0, "{name}: {corners:?} {found:?}");
+                }
+            }
+        }
+    }
+}

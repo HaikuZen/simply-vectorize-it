@@ -3,7 +3,7 @@
 // BROWSER_PATH usa un eseguibile già installato.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -755,5 +755,182 @@ test("da telefono si apre, si tocca, si unisce e si scarica", async () => {
     assert.ok(after.y < before.y - 30);
     assert.equal(await page.evaluate(() => scrollY), 0);
   }
+  clean();
+});
+
+/** Foglio di sbieco su un tavolo, con una macchia d'inchiostro. */
+const SHEET = [[70, 40], [270, 30], [300, 220], [30, 200]] as const;
+const onSheet = (x: number, y: number) =>
+  SHEET.every(([ax, ay], i) => {
+    const [bx, by] = SHEET[(i + 1) % 4]!;
+    return (bx - ax) * (y + 0.5 - ay) - (by - ay) * (x + 0.5 - ax) > 0;
+  });
+const sheet = bmp(330, 250, (x, y) => {
+  if (!onSheet(x, y)) return 0x8a5a30;
+  return (x - 130) ** 2 + (y - 110) ** 2 < 900 ? 0x203080 : 0xf0eee8;
+});
+
+const corner = (index: number) => page.locator(".corner").nth(index);
+/** Attende il risultato per un'immagine con queste misure. */
+const framed = (size: RegExp) =>
+  page.waitForFunction(
+    ([source]) =>
+      new RegExp(source!).test(document.getElementById("source-info")!.textContent!) &&
+      document.getElementById("cropper")!.hidden &&
+      document.getElementById("download")!.hasAttribute("href"),
+    [size.source],
+  );
+/** Posizione di un angolo sull'immagine intera. */
+const cornerAt = (index: number) =>
+  page.evaluate((index) => {
+    const box = document.querySelectorAll(".corner")[index]!.getBoundingClientRect();
+    const canvas = document.querySelector<HTMLCanvasElement>("#source canvas")!;
+    const shown = canvas.getBoundingClientRect();
+    const scale = canvas.width / shown.width;
+    return [
+      (box.x + box.width / 2 - shown.x) * scale,
+      (box.y + box.height / 2 - shown.y) * scale,
+    ] as [number, number];
+  }, index);
+
+function close(a: readonly number[], b: readonly number[], most: number): void {
+  assert.ok(a.every((v, i) => Math.abs(v - b[i]!) <= most), `${a} invece di ${b}`);
+}
+
+test("un foglio di sbieco si ritaglia e si gira come da riga di comando", async () => {
+  await open("foglio.bmp", sheet);
+  await converted();
+  const initial = await download();
+  await page.click("#crop");
+  for (const [i, at] of SHEET.entries()) close(await cornerAt(i), at, 3);
+  await page.click("#rotate");
+  // Girata in senso orario, in alto a sinistra c'è l'angolo che era in basso.
+  close(await cornerAt(0), [250 - SHEET[3][1], SHEET[3][0]], 3);
+  await page.click("#crop-apply");
+  await framed(/^(?!330 )/);
+  const cut = await download();
+  const folder = mkdtempSync(join(tmpdir(), "svi-"));
+  try {
+    const [input, out] = [join(folder, "in.bmp"), join(folder, "out.svg")];
+    writeFileSync(input, sheet);
+    const cargo = ["run", "--release", "--locked", "-q", "-p", "svi-cli", "--"];
+    const options = ["--crop", "auto", "--rotate", "90"];
+    execFileSync("cargo", [...cargo, "convert", ...options, input, out], { cwd: root });
+    assert.ok(cut.svg === readFileSync(out, "utf8"), "gli SVG sono diversi");
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+
+  // Un giro intero, anche interrompendo le conversioni: il worker nuovo ritrova
+  // il ritaglio.
+  for (let i = 0; i < 4; i++) {
+    const before = await text("#source-info");
+    await page.click("#rotate");
+    await page.waitForFunction(
+      (before) => document.getElementById("source-info")!.textContent !== before,
+      before,
+    );
+  }
+  await framed(new RegExp(`^${/width="(\d+)"/.exec(cut.svg)![1]} `));
+  assert.equal((await download()).svg, cut.svg);
+
+  // Annullare non cambia niente; con tutta l'immagine, dritta, si torna all'inizio.
+  await page.click("#crop");
+  await page.click("#crop-whole");
+  await page.click("#crop-cancel");
+  assert.equal((await download()).svg, cut.svg);
+  await page.click("#crop");
+  await page.click("#crop-whole");
+  for (let i = 0; i < 3; i++) await page.click("#rotate");
+  await page.click("#crop-apply");
+  await framed(/^330 × 250/);
+  assert.equal((await download()).svg, initial.svg);
+
+  // Le modifiche valgono per una divisione precisa: finché ci sono non si ritaglia.
+  await tap("#source", 130, 110);
+  assert.match(await text("#selected"), /#203080/);
+  await page.click("#whole");
+  await page.fill("#pick-color", "#123456");
+  await page.waitForFunction(() => document.querySelector<HTMLButtonElement>("#crop")!.disabled);
+  await page.click("#undo");
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#crop")!.disabled);
+  clean();
+});
+
+test("gli angoli si spostano con il mouse e con la tastiera", async () => {
+  await open("bandiera.bmp", flag);
+  await converted();
+  await page.click("#crop");
+  const scale = (await page.locator("#source canvas").boundingBox())!.width / 60;
+  const drag = async (index: number, x: number, y: number) => {
+    const box = (await corner(index).boundingBox())!;
+    // Non proprio al centro: l'angolo non deve saltare sotto il puntatore.
+    const from = [box.x + box.width / 2 + 6, box.y + box.height / 2 - 4] as const;
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(from[0] + x * scale, from[1] + y * scale, { steps: 4 });
+    assert.ok(await page.isVisible(".lens"));
+    await page.mouse.up();
+    assert.ok(await page.isHidden(".lens"));
+  };
+  await drag(0, 20, 10);
+  close(await cornerAt(0), [20, 10], 0.1);
+  await drag(1, 30, 10);
+  close(await cornerAt(1), [60, 10], 0.1);
+  // Non può scavalcare gli altri.
+  await corner(0).focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("ArrowDown");
+  close(await cornerAt(0), [9, 11], 0.1);
+  await page.keyboard.press("Escape");
+  assert.ok(await page.isHidden("#cropper"));
+  assert.equal(await text("#source-info"), "60 × 40");
+  clean();
+});
+
+test("da telefono ogni angolo si raggiunge e si trascina con il dito", async () => {
+  await page.context().close();
+  await prepare(
+    await browser.newContext({
+      viewport: { width: 375, height: 600 },
+      hasTouch: true,
+      ...(engine !== "firefox" && { isMobile: true }),
+    }),
+  );
+  await open("foglio.bmp", sheet);
+  await converted();
+  await touched("#crop");
+  await touched("#crop-whole");
+  const fingers = engine === "chromium" ? await touch() : undefined;
+  for (const [i, [x, y]] of SHEET.entries()) {
+    const box = (await corner(i).boundingBox())!;
+    const from = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    // Sta tutto sullo schermo, sopra la barra di stato, e niente lo copre.
+    const reached = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x, y)?.className,
+      from,
+    );
+    assert.equal(reached, "corner", `angolo ${i} coperto`);
+    const at = await cornerAt(i);
+    const scale = (await page.locator("#source canvas").boundingBox())!.width / 330;
+    const to = [from[0] + (x - at[0]) * scale, from[1] + (y - at[1]) * scale] as const;
+    if (fingers) {
+      await fingers("Start", [...from]);
+      await fingers("Move", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
+      await fingers("Move", [...to]);
+      await fingers("End");
+    } else {
+      await page.mouse.move(...from);
+      await page.mouse.down();
+      await page.mouse.move(...to, { steps: 3 });
+      await page.mouse.up();
+    }
+    // Il mouse di Firefox si ferma sui pixel interi dello schermo.
+    close(await cornerAt(i), [x, y], 1.5);
+  }
+  await touched("#crop-apply");
+  await framed(/^(?!330 )/);
+  assert.ok(!(await download()).svg.includes("#8a5a30"), "resta il tavolo");
   clean();
 });

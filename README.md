@@ -80,6 +80,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M18** Icone lucide: sfumature anche su uno sfondo uniforme
 - [x] **M19** Stampe a pochi inchiostri: tratteggi a colore pieno
 - [x] **M20** Foto di disegni su carta: via luce, ombre e tavolo
+- [x] **M21** Ritaglio, raddrizzamento e rotazione
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 
@@ -103,7 +104,9 @@ npm ci
 npm run dev
 ```
 
-Dopo la conversione si può toccare una forma, o un colore nel pannello, per unirla a un'altra, cambiare il colore o renderlo trasparente, con annulla e ripeti. I contorni che restano non si spostano. Disegno su carta, numero di colori, area minima e dettaglio ridividono l'immagine, quindi si bloccano finché ci sono modifiche; le modifiche non si salvano tra una visita e l'altra.
+"Ritaglia" sceglie una parte dell'immagine con quattro angoli da trascinare e la raddrizza in un rettangolo; se si riconosce un foglio fotografato gli angoli partono da lì. Il pulsante accanto gira l'immagine di 90 gradi.
+
+Dopo la conversione si può toccare una forma, o un colore nel pannello, per unirla a un'altra, cambiare il colore o renderlo trasparente, con annulla e ripeti. I contorni che restano non si spostano. Ritaglio, rotazione, disegno su carta, numero di colori, area minima e dettaglio ridividono l'immagine, quindi si bloccano finché ci sono modifiche; le modifiche non si salvano tra una visita e l'altra.
 
 Servono Chrome o Edge 91, Firefox 114, Safari 16.4 o successivi: il WASM usa le istruzioni vettoriali.
 
@@ -116,7 +119,7 @@ cargo run --release -p svi-cli -- convert logo.png logo.svg
 cargo run --release -p svi-bench -- run
 ```
 
-Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Nelle illustrazioni e nelle fotografie `--detail`, da 0 a 100, regola il compromesso: valori bassi danno lettere pulite e pochi nodi, valori alti volti e colori più fedeli; se manca dipende dall'immagine. Nelle illustrazioni i contorni si semplificano, soprattutto tra colori simili, e le macchie più piccole si fondono: si perdono riflessi e particolari tenui di pochi pixel, che `--detail 100` conserva. Le righe di testo orizzontali, alte fino a 48 pixel, si riconoscono e restano pulite anche con dettaglio alto. Dove il colore cambia gradualmente le regioni ricevono una sfumatura, lineare o radiale, e le fasce di una stessa sfumatura diventano una forma sola; `--no-gradients` lascia un colore solo per forma, per esempio per taglio o stampa, e una forma modificata nell'interfaccia torna di un colore solo. Restano due limiti: le sfumature irregolari, e quelle radiali nei JPEG piccoli o molto compressi, restano divise in fasce; in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--paper`, nell'interfaccia "Foto di un disegno su carta", serve per un disegno fotografato: toglie luce, ombre e ciò che sta attorno al foglio, e lascia fino a sette inchiostri pieni sul bianco. Il foglio deve essere più chiaro del disegno e non viene raddrizzato; matite e acquerelli diventano zone piatte, e si perde una striscia di qualche pixel lungo il bordo del foglio. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
+Il motore del progetto è pensato, per ora, per grafica piatta, con o senza anti-aliasing. Gli artefatti JPEG sono riconosciuti dai pixel e ridotti prima della segmentazione. Nelle illustrazioni e nelle fotografie `--detail`, da 0 a 100, regola il compromesso: valori bassi danno lettere pulite e pochi nodi, valori alti volti e colori più fedeli; se manca dipende dall'immagine. Nelle illustrazioni i contorni si semplificano, soprattutto tra colori simili, e le macchie più piccole si fondono: si perdono riflessi e particolari tenui di pochi pixel, che `--detail 100` conserva. Le righe di testo orizzontali, alte fino a 48 pixel, si riconoscono e restano pulite anche con dettaglio alto. Dove il colore cambia gradualmente le regioni ricevono una sfumatura, lineare o radiale, e le fasce di una stessa sfumatura diventano una forma sola; `--no-gradients` lascia un colore solo per forma, per esempio per taglio o stampa, e una forma modificata nell'interfaccia torna di un colore solo. Restano due limiti: le sfumature irregolari, e quelle radiali nei JPEG piccoli o molto compressi, restano divise in fasce; in un JPEG piccolo i dettagli di uno o due pixel e i colori molto vicini possono andare persi. `--paper`, nell'interfaccia "Foto di un disegno su carta", serve per un disegno fotografato: toglie luce, ombre e ciò che sta attorno al foglio, e lascia fino a sette inchiostri pieni sul bianco. Il foglio deve essere più chiaro del disegno; matite e acquerelli diventano zone piatte, e si perde una striscia di qualche pixel lungo il bordo del foglio. `--crop auto` cerca il foglio nella foto e lo raddrizza, `--crop x1,y1,…,x4,y4` usa gli angoli indicati, `--rotate 90` gira: valgono per qualsiasi immagine. Con più fogli nella foto `auto` ne sceglie uno; le curve e le pieghe della carta restano, e le proporzioni suppongono l'obiettivo di un telefono, con errori fino a circa il 6% se la foto è molto inclinata. `--engine vtracer` usa VTracer; `svi convert --help` elenca i parametri.
 
 Metodo e limiti delle misure sono in [`bench/README.md`](bench/README.md), la linea di base in [`bench/baseline/report.md`](bench/baseline/report.md).
 

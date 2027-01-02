@@ -1,8 +1,10 @@
 import { Cancelled, Converter } from "./converter.ts";
+import { back, type Corners, same, wanted, whole } from "./crop.ts";
+import { Cropper } from "./cropper.ts";
 import { Editor } from "./editor.ts";
-import type { Opened, Settings } from "./protocol.ts";
+import type { Framed, Opened, Settings } from "./protocol.ts";
 import { fileSize, stats, svgName } from "./stats.ts";
-import { center, fit, pan, type Size, type View, zoom } from "./view.ts";
+import { center, CROP_MARGIN, fit, pan, type Size, type View, zoom } from "./view.ts";
 
 declare const VERSION: string;
 
@@ -32,7 +34,11 @@ const converter = new Converter(address("svi.wasm"), address("worker.js"));
 
 // Stato ----------------------------------------------------------------------
 
+/** L'immagine da convertire, già ritagliata. */
 let image: Size | undefined;
+/** Quella aperta, con il foglio riconosciuto e il ritaglio applicato. */
+let opened: { canvas: HTMLCanvasElement; sheet: Corners | null } | undefined;
+let crop: { corners: Corners; turns: number } | undefined;
 let view: View = { scale: 1, x: 0, y: 0 };
 /** L'inquadratura segue le dimensioni della finestra finché non la si cambia. */
 let fitted = true;
@@ -77,6 +83,7 @@ async function working<T>(message: string, task: Promise<T>): Promise<T> {
   }
 }
 
+const cropper = new Cropper(element("cropper"));
 const editor = new Editor({
   changed() {
     describe();
@@ -100,7 +107,7 @@ async function open(file: File): Promise<void> {
   clearTimeout(timer);
   try {
     if (file.size > MAX_FILE) throw new Error(`file troppo grande: ${fileSize(file.size)}`);
-    const opened = await working(
+    const next = await working(
       "Lettura dell’immagine…",
       file.arrayBuffer().then((bytes) => {
         if (current !== session) throw new Cancelled();
@@ -108,7 +115,7 @@ async function open(file: File): Promise<void> {
       }),
     );
     if (current !== session) return;
-    show(opened, file.name);
+    show(next, file.name);
     await convert();
   } catch (error) {
     if (current !== session) return;
@@ -118,30 +125,45 @@ async function open(file: File): Promise<void> {
   }
 }
 
-function show(opened: Opened, name: string): void {
-  const { width, height } = opened;
+function show(next: Opened, name: string): void {
+  const { sheet } = next;
+  const pair = (i: number) => [sheet?.[2 * i] ?? 0, sheet?.[2 * i + 1] ?? 0] as const;
+  stopCropping();
+  const canvas = present(next);
+  opened = { canvas, sheet: sheet && [pair(0), pair(1), pair(2), pair(3)] };
+  crop = { corners: whole(next), turns: 0 };
+  fileName = name;
+  if (!defaults) {
+    defaults = next.defaults;
+    fill(defaults);
+  }
+  element("empty").hidden = true;
+  element("workspace").hidden = false;
+  place();
+}
+
+/** Mostra i pixel da convertire, aperti o ritagliati. */
+function present({ width, height, rgba }: Framed): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const pixels = new Uint8ClampedArray(opened.rgba.buffer);
+  const pixels = new Uint8ClampedArray(rgba.buffer);
   canvas.getContext("2d")?.putImageData(new ImageData(pixels, width, height), 0, 0);
   source.replaceChildren(canvas);
   forgetResult();
   image = { width, height };
   editor.reset(image);
-  fileName = name;
-  if (!defaults) {
-    defaults = opened.defaults;
-    fill(defaults);
-  }
   describe();
-  element("source-info").textContent = `${number(width)} × ${number(height)}`;
-  element("empty").hidden = true;
-  element("workspace").hidden = false;
   fitted = true;
   original = false;
-  element("panes").style.setProperty("--ratio", String(height / width));
+  measure(image);
   place();
+  return canvas;
+}
+
+function measure({ width, height }: Size): void {
+  element("source-info").textContent = `${number(width)} × ${number(height)}`;
+  element("panes").style.setProperty("--ratio", String(height / width));
 }
 
 function forgetResult(): void {
@@ -159,6 +181,92 @@ function report(error: unknown, what: string): void {
   console.error(error);
   say(`${what}: ${error instanceof Error ? error.message : String(error)}`, true);
 }
+
+// Ritaglio -------------------------------------------------------------------
+
+/** Ciò che si vedeva prima di aprire il ritaglio. */
+let before: HTMLCanvasElement | undefined;
+
+const CROP_NOTE = "Trascina i quattro angoli: l’area scelta diventa un rettangolo.";
+const SHEET_NOTE = "Foglio riconosciuto: se serve, sposta gli angoli.";
+
+function startCropping(): void {
+  if (!opened || !crop || !image) return;
+  const all = same(crop.corners, whole(opened.canvas));
+  before = source.querySelector("canvas") ?? undefined;
+  cropper.start(opened.canvas, (all && opened.sheet) || crop.corners, crop.turns);
+  element("crop-note").textContent = all && opened.sheet ? SHEET_NOTE : CROP_NOTE;
+  showCropping();
+  // Da telefono la foto intera non sta sotto tutti i pulsanti.
+  element("crop-bar").scrollIntoView({ block: "start" });
+}
+
+function showCropping(): void {
+  const { active, canvas, size } = cropper;
+  if (active) source.replaceChildren(canvas);
+  else if (before) source.replaceChildren(before);
+  const shown = active ? size : image;
+  if (shown) measure(shown);
+  element("panes").classList.toggle("cropping", active);
+  element("crop").setAttribute("aria-pressed", String(active));
+  element("crop-bar").hidden = !active;
+  element<HTMLButtonElement>("original").disabled = active;
+  element("side").inert = active;
+  refit();
+}
+
+function stopCropping(): void {
+  if (!cropper.active) return;
+  cropper.stop();
+  showCropping();
+  before = undefined;
+}
+
+async function reframe(corners: Corners, turns: number): Promise<void> {
+  if (!opened || !crop) return;
+  const size = opened.canvas;
+  if (same(corners, crop.corners) && turns === crop.turns) return;
+  const current = ++session;
+  clearTimeout(timer);
+  try {
+    const framed = await working("Ritaglio…", converter.crop(wanted(corners, turns, size)));
+    if (current !== session) return;
+    crop = { corners, turns };
+    present(framed);
+    await convert();
+  } catch (error) {
+    if (current !== session) return;
+    report(error, "Ritaglio non riuscito");
+    if (outdated) await convert(true);
+  }
+}
+
+element("crop").addEventListener("click", () => {
+  if (cropper.active) stopCropping();
+  else startCropping();
+});
+element("crop-cancel").addEventListener("click", stopCropping);
+element("crop-whole").addEventListener("click", () => {
+  cropper.reset();
+  refit();
+});
+element("crop-apply").addEventListener("click", () => {
+  if (!opened) return;
+  const { corners, turns } = cropper;
+  stopCropping();
+  void reframe(back(corners, turns, opened.canvas), turns);
+});
+element("rotate").addEventListener("click", () => {
+  if (cropper.active) {
+    cropper.rotate();
+    showCropping();
+  } else if (crop) {
+    void reframe(crop.corners, (crop.turns + 1) % 4);
+  }
+});
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") stopCropping();
+});
 
 // Conversione ----------------------------------------------------------------
 
@@ -262,6 +370,7 @@ function fill(settings: Settings): void {
 function describe(): void {
   // Le modifiche valgono per una segmentazione precisa.
   const locked = editor.edited;
+  for (const id of ["crop", "rotate"]) element<HTMLButtonElement>(id).disabled = locked;
   field("auto").disabled = locked;
   field("minArea").disabled = locked;
   field("colors").disabled = locked || field("auto").checked;
@@ -323,25 +432,31 @@ function paneSize(): Size {
   return { width, height };
 }
 
+/** Nel ritaglio si vede l'immagine intera, non la parte da convertire. */
+const visible = () => (cropper.active ? cropper.size : image);
+
 function place(): void {
+  const image = visible();
   if (!image) return;
   // Finché non c'è un risultato si vede l'immagine aperta.
-  const first = original || !svgUrl;
+  const first = original || !svgUrl || cropper.active;
   element("panes").classList.toggle("original", first);
   element("original").setAttribute("aria-pressed", String(first));
-  if (fitted) view = fit(paneSize(), image);
+  if (fitted) view = fit(paneSize(), image, cropper.active ? CROP_MARGIN : undefined);
   for (const child of panes.flatMap((pane) => [...pane.children] as HTMLElement[])) {
     child.style.width = `${image.width * view.scale}px`;
     child.style.height = `${image.height * view.scale}px`;
     child.style.transform = `translate(${view.x}px, ${view.y}px)`;
     child.classList.toggle("pixelated", view.scale > 1 && child instanceof HTMLCanvasElement);
   }
+  if (cropper.active) cropper.place(view);
   // Un'immagine intera non ha dove spostarsi: un dito scorre la pagina.
   for (const pane of panes) pane.classList.toggle("fitted", fitted);
   element("scale").textContent = `${number(view.scale * 100, view.scale < 0.1 ? 1 : 0)}%`;
 }
 
 function change(next: (pane: Size, image: Size) => View): void {
+  const image = visible();
   if (!image) return;
   view = next(paneSize(), image);
   fitted = false;
@@ -382,6 +497,7 @@ for (const pane of panes) {
   /** Punto premuto, finché può essere un tocco e non un trascinamento. */
   let tap: { x: number; y: number } | undefined;
   const pick = ({ x, y }: { x: number; y: number }, finger = false) => {
+    if (cropper.active) return;
     const { scale } = view;
     editor.pick({ x: (x - view.x) / scale, y: (y - view.y) / scale, scale, finger });
   };

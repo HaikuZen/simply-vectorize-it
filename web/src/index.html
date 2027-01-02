@@ -45,11 +45,23 @@
             <button type="button" id="zoom-fit">Adatta</button>
             <button type="button" id="zoom-actual">100%</button>
             <button type="button" id="original" aria-pressed="false">Originale</button>
+            <button type="button" id="crop" aria-pressed="false">Ritaglia</button>
+            <button type="button" id="rotate" title="Ruota di 90° a destra" aria-label="Ruota di 90 gradi a destra">⟳</button>
+          </div>
+          <div class="crop-bar" id="crop-bar" role="group" aria-label="Ritaglio" hidden>
+            <p id="crop-note"></p>
+            <button type="button" class="primary" id="crop-apply">Applica</button>
+            <button type="button" id="crop-whole">Tutta l’immagine</button>
+            <button type="button" id="crop-cancel">Annulla</button>
           </div>
           <div class="panes" id="panes">
             <figure>
               <figcaption>Originale <span id="source-info"></span></figcaption>
               <div class="pane" id="source" tabindex="0" role="img" aria-label="Immagine originale. Frecce per spostarla, più e meno per lo zoom, Invio per selezionare la forma al centro"></div>
+              <div class="cropper" id="cropper" hidden>
+                <svg aria-hidden="true"><path class="shade" fill-rule="evenodd" /><path class="edge" /></svg>
+                <canvas class="lens" hidden></canvas>
+              </div>
             </figure>
             <figure>
               <figcaption>SVG <span id="result-info"></span></figcaption>
@@ -58,7 +70,7 @@
           </div>
         </div>
 
-        <div class="side">
+        <div class="side" id="side">
           <section id="editor" class="editor" aria-labelledby="editor-title">
             <div class="editor-head">
               <h2 id="editor-title">Colori e forme</h2>
@@ -113,7 +125,7 @@
               <label class="check"><input type="checkbox" name="gradients" /> Sfumature</label>
               <small>Dove il colore cambia gradualmente. Senza, ogni forma ha un colore solo.</small>
             </div>
-            <small id="locked" hidden>Disegno su carta, colori, area minima e dettaglio ridividono l’immagine: per cambiarli elimina prima le modifiche a colori e forme.</small>
+            <small id="locked" hidden>Ritaglio, disegno su carta, colori, area minima e dettaglio ridividono l’immagine: per cambiarli elimina prima le modifiche a colori e forme.</small>
             <div class="field">
               <label for="tolerance">Semplificazione delle curve</label>
               <div class="slider">

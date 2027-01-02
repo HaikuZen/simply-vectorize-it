@@ -1,6 +1,6 @@
 //! Binding WebAssembly di `svi-decode` e `svi-core`.
 
-use svi_core::{Drawing, Edits, Limits, Options, RgbaImage, Segmentation};
+use svi_core::{Crop, Drawing, Edits, Limits, Options, RgbaImage, Segmentation};
 use wasm_bindgen::prelude::*;
 
 fn fail(error: impl std::fmt::Display) -> JsError {
@@ -146,6 +146,26 @@ impl Picture {
     /// Copia dei pixel RGBA.
     pub fn rgba(&self) -> Vec<u8> {
         self.0.pixels().to_vec()
+    }
+
+    /// Angoli del foglio fotografato, `x` e `y` per ciascuno; `undefined` se non
+    /// si riconosce.
+    pub fn sheet(&self) -> Option<Vec<f64>> {
+        self.0.sheet().map(|corners| corners.concat())
+    }
+
+    /// Un'area raddrizzata, poi girata in senso orario di `turns` quarti di giro.
+    pub fn crop(&self, corners: &[f64], turns: u8) -> Result<Self, JsError> {
+        let (points, []) = corners.as_chunks::<2>() else {
+            return Err(fail("angoli incompleti"));
+        };
+        let corners = points
+            .try_into()
+            .map_err(|_| fail("servono quattro angoli"))?;
+        self.0
+            .crop(&Crop { corners, turns }, &Limits::default())
+            .map(Self)
+            .map_err(fail)
     }
 
     /// Divide in regioni; dei parametri usa colori, area minima, dettaglio e carta.
