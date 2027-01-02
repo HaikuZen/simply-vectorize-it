@@ -119,6 +119,54 @@
       "sha256": "7d8c9b9f58adef5a3c346839ce4c2bff41a7f6c569914a1e4d04dcc4199cb23e",
       "origine": "Generata con Gemini dal proprietario del repository",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "verdechiaro",
+      "file": "verdechiaro.jpg",
+      "descrizione": "Logo piatto con sei fasce di verde e scritta",
+      "categoria": "logo",
+      "larghezza": 1024,
+      "altezza": 1024,
+      "formato": "JPEG 4:2:0",
+      "sha256": "b851cf6eee24ddfbd2abcf770c4369c9b638a6efacb6d880eddc6f371882f637",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "volpe-cuoca",
+      "file": "volpe-cuoca.jpg",
+      "descrizione": "Mascotte a fumetto con contorni neri",
+      "categoria": "illustrazione",
+      "larghezza": 1024,
+      "altezza": 1024,
+      "formato": "JPEG 4:2:0",
+      "sha256": "7e64e551ac4a647d2a1337080726090ac5047e1b411a3c6bac2b1ace381998e7",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "birra-del-molo",
+      "file": "birra-del-molo.jpg",
+      "descrizione": "Etichetta con tratteggio fine, cornice e scritte",
+      "categoria": "illustrazione",
+      "larghezza": 864,
+      "altezza": 1152,
+      "formato": "JPEG 4:2:0",
+      "sha256": "1eaa1f471cf4fd3ee0156a8828cd4118fc4c670b38581f8080d8d0034738ac88",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "icone-lucide",
+      "file": "icone-lucide.jpg",
+      "descrizione": "Sei icone lucide con riflessi e sfumature",
+      "categoria": "icona",
+      "larghezza": 1024,
+      "altezza": 1024,
+      "formato": "JPEG 4:2:0",
+      "sha256": "6f22caf3854c492857d91f69a317e1a995507d574c45e52cb78356512d800b40",
+      "origine": "Generata con Gemini dal proprietario del repository",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }

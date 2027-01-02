@@ -112,7 +112,7 @@ impl Noisy<'_> {
             indexed = palette::build(&own, options.colors, same);
         }
         let mut regions = segment(&mut indexed);
-        if flat.is_some() && halo::absorb(&regions, &mut indexed) {
+        if halo::absorb(&regions, &mut indexed) {
             regions = segment(&mut indexed);
         }
         if regions.areas.len() - 1 > MAX_REGIONS {

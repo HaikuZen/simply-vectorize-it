@@ -34,7 +34,7 @@ Il riferimento è sempre l'SVG originale, mai l'ingresso degradato. JPEG non ha 
 - Le distanze sono limitate al 10% del lato. Un contorno perso del tutto pesa quindi di più nelle immagini grandi: guardare anche la quota oltre 1 px.
 - Un salto inferiore a 8/255 non conta come contorno, né nel riferimento né nel risultato.
 - Sulle immagini reali, riprodurre gli artefatti JPEG migliora ΔE e SSIM. Lì vanno letti insieme al numero di nodi.
-- Le medie delle immagini reali si confrontano solo a parità di corpus: cinque sono state aggiunte dopo la tappa M6. Lo stesso vale per i casi sintetici: `bottone`, `pillola` e `biglia` ci sono dalla tappa M15.
+- Le medie delle immagini reali si confrontano solo a parità di corpus: cinque sono state aggiunte dopo la tappa M6, quattro (`verdechiaro`, `volpe-cuoca`, `birra-del-molo`, `icone-lucide`) nella M17. Lo stesso vale per i casi sintetici: `bottone`, `pillola` e `biglia` ci sono dalla tappa M15.
 - Il corpus sintetico è geometrico e scritto per questo progetto: non rappresenta da solo i loghi reali.
 
 I JPEG del corpus sono prodotti con `jpeg-encoder`. This software is based in part on the work of the Independent JPEG Group.

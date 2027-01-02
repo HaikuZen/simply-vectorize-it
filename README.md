@@ -76,6 +76,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M14** Meno nodi nelle illustrazioni dipinte
 - [x] **M15** Sfumature radiali, anche ovali
 - [x] **M16** Conversione più veloce, con gli stessi risultati
+- [x] **M17** Bordi puliti nella grafica piatta salvata in JPEG
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 
