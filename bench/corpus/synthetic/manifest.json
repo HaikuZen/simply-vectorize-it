@@ -231,6 +231,22 @@
       "descrizione": "Scritte colorate su due fondi",
       "origine": "Scritto per questo progetto",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "anelli",
+      "file": "contrasto/anelli.svg",
+      "categoria": "contrasto",
+      "descrizione": "Anelli di tinte uniformi in ordine di chiarezza",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "strisce",
+      "file": "contrasto/strisce.svg",
+      "categoria": "contrasto",
+      "descrizione": "Strisce di tinte uniformi in ordine di chiarezza",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
     }
   ]
 }

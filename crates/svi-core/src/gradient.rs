@@ -14,9 +14,10 @@ const MIN_PIXELS: f64 = 24.0;
 /// Quota minima della variazione di colore che la sfumatura deve spiegare.
 const MIN_SHARE: f64 = 0.25;
 /// Lo stesso per la grafica piatta con artefatti JPEG, dove le sfumature vere
-/// sono regolari.
+/// sono regolari, e per quelle radiali di un'immagine dipinta.
 const MIN_FLAT_SHARE: f64 = 0.6;
-/// Lo stesso per una sfumatura radiale, che ha più modi di imitare gli artefatti.
+/// Lo stesso per una sfumatura radiale nella grafica piatta: ha più modi di
+/// imitare gli artefatti.
 const MIN_ROUND_SHARE: f64 = 0.85;
 /// Passaggio di colore minimo da un estremo all'altro, come distanza RGB: sotto,
 /// un colore piatto non si distingue.
@@ -253,9 +254,10 @@ pub fn radial(samples: &[Sample]) -> Option<(Gradient, f64)> {
 
 /// Colori che servono, ai minimi quadrati, ed errore che resta.
 pub fn stops(samples: &[Sample], at: &[f64], tie: f64) -> (Vec<[u8; 3]>, f64) {
-    let mut best = (2, profile(samples, at, 2, tie));
+    let cells = cells(samples, at);
+    let mut best = (2, Normal::gather(&cells, 2).solve(2, tie));
     for stops in 3..=MAX_STOPS {
-        let found = profile(samples, at, stops, tie);
+        let found = Normal::gather(&cells, stops).solve(stops, tie);
         if found.1 < best.1.1 * WORTH {
             best = (stops, found);
         }
@@ -274,49 +276,129 @@ pub type Stops = [[f64; 3]; MAX_STOPS];
 
 /// Profilo lineare a tratti con `stops` colori equidistanti, e il suo errore.
 pub fn profile(samples: &[Sample], at: &[f64], stops: usize, tie: f64) -> (Stops, f64) {
-    let place = |t: f64| {
-        let t = t * (stops - 1) as f64;
-        let i = (t as usize).min(stops - 2) % (MAX_STOPS - 1);
-        (i, t - i as f64)
-    };
-    // Equazioni normali, tridiagonali. Ogni colore è legato appena a quelli
-    // accanto: da solo, in un tratto senza pixel, diventerebbe nero. Il termine
-    // fisso evita divisioni per zero.
-    let (mut main, mut side) = ([1e-6 + 2.0 * tie; MAX_STOPS], [-tie; MAX_STOPS]);
-    (main[0], main[stops - 1]) = (1e-6 + tie, 1e-6 + tie);
-    let mut out = [[0.0; 3]; MAX_STOPS];
+    let mut normal = Normal::default();
     for (&t, (_, color)) in at.iter().zip(samples) {
-        let (i, f) = place(t);
-        main[i] += (1.0 - f) * (1.0 - f);
-        main[i + 1] += f * f;
-        side[i] += f * (1.0 - f);
+        let t = t * (stops - 1) as f64;
+        let i = (t as i32 as usize).min(stops - 2).min(MAX_STOPS - 2);
+        let f = t - i as i32 as f64;
+        let g = 1.0 - f;
+        normal.main[i] += g * g;
+        normal.main[i + 1] += f * f;
+        normal.side[i] += f * g;
         for k in 0..3 {
-            out[i][k] += (1.0 - f) * color[k];
-            out[i + 1][k] += f * color[k];
+            normal.known[i][k] += g * color[k];
+            normal.known[i + 1][k] += f * color[k];
         }
+        normal.squares += dot(*color, *color);
     }
-    for i in 1..stops {
-        let ratio = side[i - 1] / main[i - 1];
-        main[i] -= ratio * side[i - 1];
-        for k in 0..3 {
-            out[i][k] -= ratio * out[i - 1][k];
+    normal.solve(stops, tie)
+}
+
+/// Parti in cui si divide la sfumatura: ogni numero di colori fino a [`MAX_STOPS`]
+/// ne comprende un numero intero per tratto.
+const CELLS: usize = 420;
+
+/// Somme sui campioni di una parte; `u` è la posizione al suo interno.
+#[derive(Clone, Copy, Default)]
+struct Cell {
+    count: f64,
+    u: f64,
+    uu: f64,
+    color: [f64; 3],
+    color_u: [f64; 3],
+    squares: f64,
+}
+
+/// Legge i campioni una volta sola per tutti i numeri di colori.
+fn cells(samples: &[Sample], at: &[f64]) -> Vec<Cell> {
+    let mut cells = vec![Cell::default(); CELLS];
+    for (&t, (_, color)) in at.iter().zip(samples) {
+        let t = t * CELLS as f64;
+        let i = (t as usize).min(CELLS - 1);
+        let u = t - i as f64;
+        let cell = &mut cells[i];
+        cell.count += 1.0;
+        cell.u += u;
+        cell.uu += u * u;
+        for (k, c) in color.iter().enumerate() {
+            cell.color[k] += c;
+            cell.color_u[k] += u * c;
         }
+        cell.squares += dot(*color, *color);
     }
-    for i in (0..stops).rev() {
-        for k in 0..3 {
-            let next = if i + 1 < stops { out[i + 1][k] } else { 0.0 };
-            out[i][k] = (out[i][k] - side[i] * next) / main[i];
+    cells
+}
+
+/// Equazioni normali del profilo, tridiagonali.
+#[derive(Default)]
+struct Normal {
+    main: [f64; MAX_STOPS],
+    side: [f64; MAX_STOPS],
+    known: Stops,
+    squares: f64,
+}
+
+impl Normal {
+    fn gather(cells: &[Cell], stops: usize) -> Self {
+        let mut normal = Self::default();
+        let size = CELLS / (stops - 1);
+        let m = size as f64;
+        for (i, cells) in cells.chunks_exact(size).enumerate() {
+            for (j, cell) in cells.iter().enumerate().filter(|(_, c)| c.count > 0.0) {
+                let j = j as f64;
+                let f = (j * cell.count + cell.u) / m;
+                let ff = (j * j * cell.count + 2.0 * j * cell.u + cell.uu) / (m * m);
+                normal.main[i] += cell.count - 2.0 * f + ff;
+                normal.main[i + 1] += ff;
+                normal.side[i] += f - ff;
+                for k in 0..3 {
+                    let after = (j * cell.color[k] + cell.color_u[k]) / m;
+                    normal.known[i][k] += cell.color[k] - after;
+                    normal.known[i + 1][k] += after;
+                }
+                normal.squares += cell.squares;
+            }
         }
+        normal
     }
-    let error = at.iter().zip(samples).map(|(&t, (_, color))| {
-        let (i, f) = place(t);
-        gap_sq(
-            [0, 1, 2].map(|k| out[i][k] * (1.0 - f) + out[i + 1][k] * f),
-            *color,
-        )
-    });
-    let error = error.sum();
-    (out, error)
+
+    /// Colori, ed errore ricavato dalle stesse somme senza rileggere i campioni.
+    ///
+    /// Ogni colore è legato appena a quelli accanto: da solo, in un tratto senza
+    /// pixel, diventerebbe nero. Il termine fisso evita divisioni per zero.
+    fn solve(&self, stops: usize, tie: f64) -> (Stops, f64) {
+        let (mut main, mut out) = (self.main, self.known);
+        let side = self.side.map(|v| v - tie);
+        for (i, v) in main[..stops].iter_mut().enumerate() {
+            *v += 1e-6
+                + if i == 0 || i == stops - 1 {
+                    tie
+                } else {
+                    2.0 * tie
+                };
+        }
+        for i in 1..stops {
+            let ratio = side[i - 1] / main[i - 1];
+            main[i] -= ratio * side[i - 1];
+            for k in 0..3 {
+                out[i][k] -= ratio * out[i - 1][k];
+            }
+        }
+        for i in (0..stops).rev() {
+            for k in 0..3 {
+                let next = if i + 1 < stops { out[i + 1][k] } else { 0.0 };
+                out[i][k] = (out[i][k] - side[i] * next) / main[i];
+            }
+        }
+        let mut error = self.squares;
+        for i in 0..stops {
+            error += self.main[i] * dot(out[i], out[i]) - 2.0 * dot(out[i], self.known[i]);
+            if i + 1 < stops {
+                error += 2.0 * self.side[i] * dot(out[i], out[i + 1]);
+            }
+        }
+        (out, error.max(0.0))
+    }
 }
 
 /// Tinte piatte da non scambiare per una sfumatura, anche se sono simili.
@@ -421,7 +503,11 @@ pub fn find(pixels: &[Blend], palette: &[[u8; 4]], regions: &Regions, tints: Tin
         let Some((gradient, error)) = radial(&samples) else {
             continue;
         };
-        let share = if ringing { MIN_ROUND_SHARE } else { share };
+        let share = match tints {
+            Tints::Painted => MIN_FLAT_SHARE,
+            Tints::Clean => share,
+            Tints::Noisy => MIN_ROUND_SHARE,
+        };
         if error <= (1.0 - share) * sums.variance() * samples.len() as f64 {
             even[region] = false;
             gradients[region] = sums.varies(MIN_PASSAGE).then_some(gradient);
@@ -505,5 +591,36 @@ mod tests {
         assert_eq!(whole(|x, y| [120.0 + grain(x, y); 3]), None);
         // Un passaggio di due livelli non si vede.
         assert_eq!(whole(|x, _| [120.0 + x / 20.0; 3]), None);
+    }
+
+    #[test]
+    fn sums_give_the_same_profile_as_samples() {
+        let samples: Vec<Sample> = (0..900)
+            .map(|i| {
+                let t = f64::from(i) / 900.0;
+                let noise = f64::from(i * 7919 % 101) / 5000.0;
+                (
+                    [t, 0.0],
+                    [t * t + noise, 0.4 - noise, (5.0 * t).sin() / 2.0],
+                )
+            })
+            .collect();
+        let at: Vec<f64> = samples.iter().map(|(at, _)| at[0]).collect();
+        let cells = cells(&samples, &at);
+        for stops in 2..=MAX_STOPS {
+            let (colors, error) = profile(&samples, &at, stops, TIE);
+            let (same, same_error) = Normal::gather(&cells, stops).solve(stops, TIE);
+            let direct = at.iter().zip(&samples).map(|(t, (_, color))| {
+                let t = t * (stops - 1) as f64;
+                let i = (t as usize).min(stops - 2);
+                let f = t - i as f64;
+                let value = [0, 1, 2].map(|k| colors[i][k] * (1.0 - f) + colors[i + 1][k] * f);
+                gap_sq(value, *color)
+            });
+            let direct: f64 = direct.sum();
+            assert!((error - direct).abs() < 1e-9 && (same_error - direct).abs() < 1e-9);
+            let gaps = colors.iter().zip(&same).map(|(a, b)| gap_sq(*a, *b));
+            assert!(gaps.sum::<f64>() < 1e-18);
+        }
     }
 }
