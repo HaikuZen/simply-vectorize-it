@@ -9,7 +9,8 @@ use std::cmp::Reverse;
 
 use crate::crop::double;
 use crate::denoise::split;
-use crate::hatch::Crowded;
+use crate::graphite;
+use crate::hatch::{Crowded, Limits};
 use crate::mixture::{Blend, blend};
 use crate::palette::Indexed;
 use crate::paper::WHITE;
@@ -40,6 +41,11 @@ const UNMIXED: f32 = 0.18;
 /// stesso inchiostro, che nei tratti sottili non arriva al pieno.
 const SAME_INK: f32 = 0.3;
 const SAME_HUE: f32 = 0.08;
+
+/// Scarto massimo tra i canali di un grigio.
+const GREY: u8 = 24;
+/// Grafite che la sfocatura porta fuori dai pixel accanto al tratto.
+const SPREAD: f32 = 1.15;
 
 /// Copertura da cui un pixel dice quanto è scuro un inchiostro.
 const NEAR_FULL: f32 = 0.8;
@@ -174,11 +180,16 @@ pub fn separate(
     height: usize,
     most: Option<usize>,
     crowded: Option<Crowded>,
-) -> Option<Indexed> {
+) -> Option<(Indexed, usize)> {
     let most = most.map_or(MAX_INKS, |most| most.clamp(2, MAX_INKS));
     let mut palette = inks(flat, solid, Some(WHITE), crowded.is_some(), MIN_DRAWN, most)?;
     if crowded.is_some() {
         deepen(raw, &mut palette);
+    }
+    if crowded.is_none()
+        && let Some(print) = pencil(raw, &palette, width, height)
+    {
+        return Some(print);
     }
     let scale = if crowded.is_some() { 2 } else { 1 };
     let doubled = crowded.is_some().then(|| {
@@ -197,7 +208,47 @@ pub fn separate(
     let crowded = crowded.map(Crowded::doubled);
     let mut print = draw(raw, &pixels, palette, grid, crowded.as_ref());
     print.palette[0] = WHITE;
-    Some(print)
+    Some((print, scale))
+}
+
+/// Un disegno a matita, in un solo grigio; `None` se non lo è.
+fn pencil(
+    raw: &[[u8; 4]],
+    inks: &[[u8; 4]],
+    width: usize,
+    height: usize,
+) -> Option<(Indexed, usize)> {
+    let grey = |c: &[u8; 4]| c[..3].iter().max().unwrap() - c[..3].iter().min().unwrap() <= GREY;
+    if !inks[1..].iter().all(grey) {
+        return None;
+    }
+    let light = |c: &[u8; 4]| dot(color(*c), [1.0, 0.0, 0.0]);
+    let dark: Vec<f32> = raw.iter().map(|c| 1.0 - light(c)).collect();
+    let (share, scale) = graphite::strokes(&dark, width)?;
+    let grid = Grid {
+        width,
+        height,
+        scale,
+    };
+    let pairs = vec![[0, 1]; share.len()];
+    let pixels = decide(|j, _| share[j], &pairs, grid, None);
+    let grey = |dark: f32| {
+        let level = ((1.0 - dark).clamp(0.0, 1.0) * 255.0).round() as u8;
+        [level, level, level, 255]
+    };
+    // La grafite di un tratto sfocato è tutta quella che gli sta addosso.
+    let (mut total, mut area) = (0.0, 0u32);
+    for (i, d) in dark.iter().enumerate() {
+        area += u32::from(pixels[i]);
+        if grid.around(i, scale).any(|j| pixels[j] == 1) {
+            total += f64::from(*d);
+        }
+    }
+    let palette = vec![
+        WHITE,
+        grey((total / f64::from(area.max(1))) as f32 * SPREAD),
+    ];
+    Some((Indexed { palette, pixels }, 1))
 }
 
 fn draw(
@@ -452,15 +503,26 @@ fn cover(
         let share: Vec<_> = weighed.iter().zip(pairs).map(share).collect();
         crowded.limits(grid.width, &share)
     });
-    let mut out = Vec::with_capacity(pixels.len());
+    let share =
+        |j: usize, [a, b]: [u8; 2]| along(weighed[j], inks[usize::from(a)], inks[usize::from(b)]);
+    decide(share, pairs, grid, limits.as_ref())
+}
+
+/// Inchiostro di ogni pixel, data la sua copertura tra i due possibili.
+fn decide(
+    share_of: impl Fn(usize, [u8; 2]) -> f32,
+    pairs: &[[u8; 2]],
+    grid: Grid,
+    limits: Option<&Limits>,
+) -> Vec<u16> {
+    let mut out = Vec::with_capacity(pairs.len());
     // Pixel che passano all'altro inchiostro se proseguono un tratto.
-    let mut weak = vec![false; pixels.len()];
+    let mut weak = vec![false; pairs.len()];
     let mut queue = Vec::new();
     for (i, &[a, b]) in pairs.iter().enumerate() {
-        let (from, to) = (inks[usize::from(a)], inks[usize::from(b)]);
-        let share = |j: usize| along(weighed[j], from, to);
+        let share = |j: usize| share_of(j, [a, b]);
         let own = share(i);
-        let limit = limits.as_ref().filter(|_| a == 0).and_then(|l| l.at(i));
+        let limit = limits.filter(|_| a == 0).and_then(|l| l.at(i));
         if let Some(limit) = limit {
             out.push(u16::from(if own >= limit { b } else { a }));
             continue;

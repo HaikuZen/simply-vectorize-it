@@ -93,17 +93,35 @@ fn blotch(x: f32, y: f32, size: f32, seed: u32) -> f32 {
     row(0) * (1.0 - ty) + row(1) * ty
 }
 
+/// La matita lascia segni più o meno scuri secondo la pressione, e salta i punti in
+/// cui la carta è più bassa. Il colore dato è quello medio del tratto.
+fn rubbed(x: f32, y: f32, drawn: [f32; 3]) -> [f32; 3] {
+    let pressure = 1.0 + 0.3 * blotch(x, y, 34.0, 11) + 0.15 * blotch(x, y, 9.0, 12);
+    let tooth =
+        1.0 + 0.45 * blotch(x, y, 1.9, 13) + 0.2 * noise(x as i32 as u32, y as i32 as u32, 14);
+    // Una cancellatura lascia un alone.
+    let (dx, dy) = ((x - 500.0) / 150.0, (y - 330.0) / 60.0);
+    let smudge = 0.07 * smooth(1.3 - dx * dx - dy * dy) * (1.0 + 0.5 * blotch(x, y, 6.0, 15));
+    drawn.map(|c| ((1.0 - (1.0 - c) * pressure * tooth) * (1.0 - smudge)).clamp(0.12, 1.0))
+}
+
 /// Il disegno e il foglio su cui sta, appoggiato su un tavolo.
 struct Scene {
     ink: Vec<[u8; 3]>,
     width: usize,
     height: usize,
     light: Light,
+    pencil: bool,
 }
 
 impl Scene {
     /// Colore in un punto della foto dritta, con il disegno in quel punto.
     fn at(&self, px: f32, py: f32, drawn: [f32; 3]) -> [f32; 3] {
+        let drawn = if self.pencil {
+            rubbed(px, py, drawn)
+        } else {
+            drawn
+        };
         let (w, h, light) = (self.width, self.height, self.light);
         let (u, v) = (px / w as f32, py / h as f32);
         // Distanza dal lato più vicino del foglio, appena curvo e inclinato.
@@ -154,13 +172,14 @@ impl Scene {
 }
 
 /// Fotografa il disegno, che riempie un foglio appoggiato su un tavolo.
-pub fn shoot(drawing: &Raster, light: Light) -> Vec<u8> {
+pub fn shoot(drawing: &Raster, light: Light, pencil: bool) -> Vec<u8> {
     let (w, h) = (drawing.width, drawing.height);
     let scene = Scene {
         ink: drawing.over(255),
         width: w,
         height: h,
         light,
+        pencil,
     };
     let photo = (0..w * h)
         .map(|i| {
@@ -212,13 +231,14 @@ pub fn tilted_sheet() -> [[f64; 2]; 4] {
 }
 
 /// La stessa scena fotografata di sbieco.
-pub fn shoot_tilted(drawing: &Raster, light: Light) -> Vec<u8> {
+pub fn shoot_tilted(drawing: &Raster, light: Light, pencil: bool) -> Vec<u8> {
     let (w, h) = (drawing.width, drawing.height);
     let scene = Scene {
         ink: drawing.over(255),
         width: w,
         height: h,
         light,
+        pencil,
     };
     let side = TILTED as usize;
     let back = inverse();

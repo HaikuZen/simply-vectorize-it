@@ -14,6 +14,7 @@ mod edge;
 mod fit;
 mod fusion;
 mod gradient;
+mod graphite;
 mod halo;
 mod hatch;
 mod ink;

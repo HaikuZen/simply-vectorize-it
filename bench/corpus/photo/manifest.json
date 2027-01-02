@@ -63,6 +63,42 @@
       "descrizione": "Vaso a tratteggio blu davanti a un muro a tratteggio nero",
       "origine": "Scritto per questo progetto",
       "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "appunti",
+      "file": "appunti.svg",
+      "categoria": "foto",
+      "descrizione": "Appunti a matita, scrittura di varie dimensioni",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0",
+      "matita": true
+    },
+    {
+      "id": "mela",
+      "file": "mela.svg",
+      "categoria": "foto",
+      "descrizione": "Schizzo a matita di una mela, con tratteggio",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0",
+      "matita": true
+    },
+    {
+      "id": "ricetta",
+      "file": "ricetta.svg",
+      "categoria": "foto",
+      "descrizione": "Ricetta a matita, scrittura",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0",
+      "matita": true
+    },
+    {
+      "id": "barca",
+      "file": "barca.svg",
+      "categoria": "foto",
+      "descrizione": "Schizzo a matita di una barca",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0",
+      "matita": true
     }
   ]
 }

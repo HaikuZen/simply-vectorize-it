@@ -94,12 +94,9 @@ impl Noisy<'_> {
         let (width, height) = (self.width, self.height);
         let most = self.options.colors.map(usize::from);
         // Se a dimensione doppia è troppo complesso, resta quella della foto.
-        for (scale, crowded) in [(2, crowded), (1, None)] {
-            if scale == 2 && crowded.is_none() {
-                continue;
-            }
+        for crowded in [crowded, None] {
             let print = print::separate(self.raw, &flat.0, solid, width, height, most, crowded);
-            let Some(mut indexed) = print else {
+            let Some((mut indexed, scale)) = print else {
                 return Ok((flat, 1));
             };
             // I fori di un tratteggio sono più piccoli di una macchia: il lato, non l'area.

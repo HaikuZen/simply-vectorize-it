@@ -2,7 +2,7 @@
 
 - `corpus/synthetic/`: 33 SVG originali. I raster non sono nel repository: si rigenerano e `hashes.json` ne verifica i pixel.
 - `corpus/real/`: immagini reali, senza SVG originale. Comprende quattro illustrazioni dipinte, una senza testo per scoprire le lettere riconosciute dove non ci sono.
-- `corpus/photo/`: 8 SVG originali, da cui si generano finte foto di disegni su carta. `gatto` e `casa` sono serviti a scegliere le soglie, `tazza` e `foglie` solo a verificarle. Per il tratteggio fitto servono alle soglie `tratteggio` (riquadri a tratti paralleli e incrociati, con passo di 3, 4, 5, 6 e 8 pixel) e `colline`, alla verifica `sfera` e `vaso`. Quelli di verifica vanno guardati dopo, mai durante le regolazioni.
+- `corpus/photo/`: 12 SVG originali, da cui si generano finte foto di disegni su carta. `gatto` e `casa` sono serviti a scegliere le soglie, `tazza` e `foglie` solo a verificarle. Per il tratteggio fitto servono alle soglie `tratteggio` (riquadri a tratti paralleli e incrociati, con passo di 3, 4, 5, 6 e 8 pixel) e `colline`, alla verifica `sfera` e `vaso`. Per la matita (`"matita": true` nel manifest) servono alle soglie `appunti` e `mela`, alla verifica `ricetta` e `barca`. Quelli di verifica vanno guardati dopo, mai durante le regolazioni.
 - `reference/`: SVG prodotti da motori esterni, aggiunti a mano. `vector-magic/` copre `re-bastoni` e `re-denari`.
 - `baseline/`: risultati di VTracer e di `svi` all'ultima tappa, da confrontare con ogni versione successiva.
 
@@ -18,9 +18,9 @@ Ogni SVG diventa un'immagine quadrata di 48, 128, 256 e 512 px in quattro varian
 
 Il riferimento è sempre l'SVG originale, mai l'ingresso degradato. JPEG non ha trasparenza, quindi in quelle varianti il riferimento sta su sfondo bianco. Per le immagini reali il riferimento è l'ingresso stesso.
 
-Le finte foto sono 8 × 2 = 16 casi da 768 px: `finestra` ha un'ombra fredda e sfumata, `lampada` una luce calda che cala lontano dal centro e più grana. Attorno al foglio c'è un tavolo; poi sfocatura, rumore e JPEG 4:2:0 a qualità 90. Il riferimento è il disegno su bianco. Il motore `svi-carta` è `svi` con `--paper`. Queste foto non entrano nelle medie degli altri casi.
+Le finte foto sono 12 × 2 = 24 casi da 768 px: `finestra` ha un'ombra fredda e sfumata, `lampada` una luce calda che cala lontano dal centro e più grana. Attorno al foglio c'è un tavolo; poi sfocatura, rumore e JPEG 4:2:0 a qualità 90. Il riferimento è il disegno su bianco. Nei disegni a matita il tono cambia con la pressione e con la grana della carta, e una cancellatura lascia un alone; il riferimento ha un grigio solo, quindi una parte del ΔE non può sparire: contano di più distanza dei contorni, nodi e tracciati. Il motore `svi-carta` è `svi` con `--paper`. Queste foto non entrano nelle medie degli altri casi.
 
-Le stesse 16 scene ci sono anche di sbieco (`…-sbieco`, 1216 px), viste da un telefono inclinato di circa 27 gradi e girato di 16. Si raddrizzano con gli angoli giusti, che si conoscono, e si convertono con `svi-carta`: la differenza dalle foto dritte è il costo del raddrizzamento. Il tempo non comprende il ritaglio, e le misure adattano l'SVG al riferimento, quindi non vedono un errore di proporzioni: lo controllano le prove di `svi-core`. Le prove di `svi-bench` verificano che gli angoli proposti distino meno di 10 pixel da quelli veri.
+Le stesse 24 scene ci sono anche di sbieco (`…-sbieco`, 1216 px), viste da un telefono inclinato di circa 27 gradi e girato di 16. Si raddrizzano con gli angoli giusti, che si conoscono, e si convertono con `svi-carta`: la differenza dalle foto dritte è il costo del raddrizzamento. Il tempo non comprende il ritaglio, e le misure adattano l'SVG al riferimento, quindi non vedono un errore di proporzioni: lo controllano le prove di `svi-core`. Le prove di `svi-bench` verificano che gli angoli proposti distino meno di 10 pixel da quelli veri.
 
 ## Metriche
 
@@ -40,7 +40,7 @@ Le stesse 16 scene ci sono anche di sbieco (`…-sbieco`, 1216 px), viste da un 
 - Un salto inferiore a 8/255 non conta come contorno, né nel riferimento né nel risultato.
 - Sulle immagini reali, riprodurre gli artefatti JPEG migliora ΔE e SSIM. Lì vanno letti insieme al numero di nodi. Nei tratteggi il ΔE premia addirittura le toppe grigie, o l'assenza del tratto, rispetto a un tratto sottile a colore pieno: per quelli decidono `marina` e `pera`, di cui si conosce il disegno esatto.
 - Le medie delle immagini reali si confrontano solo a parità di corpus: cinque sono state aggiunte dopo la tappa M6, quattro (`verdechiaro`, `volpe-cuoca`, `birra-del-molo`, `icone-lucide`) nella M17. Lo stesso vale per i casi sintetici: `bottone`, `pillola` e `biglia` ci sono dalla tappa M15, `anelli` e `strisce` dalla M18. Questi due sono tinte uniformi in ordine: non devono diventare una sfumatura. `marina` e `pera`, disegni a tratteggio, ci sono dalla M19.
-- Nelle finte foto il ΔE senza `--paper` è alto soprattutto perché il foglio non è bianco: per giudicare i tratti guardare ΔE sui bordi e distanza dei contorni. Sono comunque foto finte: mancano pieghe, curve della carta, sfocatura irregolare.
+- Nelle finte foto il ΔE senza `--paper` è alto soprattutto perché il foglio non è bianco: per giudicare i tratti guardare ΔE sui bordi e distanza dei contorni. Sono comunque foto finte: mancano pieghe, curve della carta, sfocatura irregolare. La matita in particolare è una simulazione, mai confrontata con foto vere.
 - Il corpus sintetico è geometrico e scritto per questo progetto: non rappresenta da solo i loghi reali.
 
 I JPEG del corpus sono prodotti con `jpeg-encoder`. This software is based in part on the work of the Independent JPEG Group.
