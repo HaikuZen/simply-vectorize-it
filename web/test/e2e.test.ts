@@ -271,6 +271,29 @@ test("il dettaglio si sceglie da solo e si può cambiare", async () => {
   clean();
 });
 
+test("la foto di un disegno su carta perde luce e tavolo", async () => {
+  // Un foglio più chiaro a sinistra, su un tavolo marrone, con un anello blu.
+  const sheet = bmp(240, 200, (x, y) => {
+    const light = 1 - x / 600;
+    const tone = (c: number) => Math.round(c * light);
+    const rgb = (r: number, g: number, b: number) => (tone(r) << 16) | (tone(g) << 8) | tone(b);
+    if (x < 14 || y < 14 || x > 225 || y > 185) return rgb(130, 90, 50);
+    const ring = Math.abs(Math.hypot(x - 120, y - 100) - 45) < 4;
+    return ring ? rgb(40, 60, 140) : rgb(235, 232, 225);
+  });
+  await open("foglio.bmp", sheet);
+  await page.waitForSelector('#download[download="foglio.svg"]');
+  await page.check("[name=paper]");
+  await status(/^3 forme.*, 2 colori\. /);
+  assert.match((await download()).svg, /fill="#fff(fff)?"/);
+  assert.ok(await page.isDisabled("[name=gradients]"));
+  assert.match(await text("#paper-note"), /pochi inchiostri/);
+  await page.uncheck("[name=paper]");
+  await status(/(?<!, 2) colori/);
+  assert.ok(await page.isEnabled("[name=gradients]"));
+  clean();
+});
+
 test("una sfera sfumata è una forma sola", async () => {
   const ball = bmp(120, 120, (x, y) => {
     if (Math.hypot(x - 59.5, y - 59.5) > 50) return 0xffffff;

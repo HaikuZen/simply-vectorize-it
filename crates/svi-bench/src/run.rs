@@ -16,6 +16,7 @@ use crate::alloc::peak_during;
 use crate::corpus::{self, Drawing, Variant, case_id};
 use crate::metrics::contour::{self, Contours, Direction};
 use crate::metrics::{banding, color, coverage, nodes, ssim};
+use crate::photo::{self, Light};
 use crate::raster::{Raster, Vector};
 
 pub struct Settings {
@@ -219,7 +220,7 @@ fn external(root: &Path) -> Result<BTreeMap<String, BTreeMap<String, String>>> {
             continue;
         };
         let name = name.to_string_lossy().into_owned();
-        if Engine::ALL.iter().any(|engine| engine.name() == name) {
+        if Engine::named(&name) {
             return Err(format!("reference/{name}: nome riservato a un motore interno").into());
         }
         let mut files = BTreeMap::new();
@@ -246,9 +247,14 @@ struct Runner {
 
 impl Runner {
     /// Converte un caso con ogni motore, uno alla volta, per tempi e memoria.
-    fn convert(&mut self, case: &CaseResult, image: &RgbaImage) -> Vec<(CaseResult, String)> {
+    fn convert(
+        &mut self,
+        engines: &[Engine],
+        case: &CaseResult,
+        image: &RgbaImage,
+    ) -> Vec<(CaseResult, String)> {
         let mut jobs = Vec::new();
-        for engine in Engine::ALL {
+        for engine in engines {
             let mut result = CaseResult {
                 engine: engine.name().to_owned(),
                 ..case.clone()
@@ -289,10 +295,10 @@ impl Runner {
 
 pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
     let drawings = corpus::synthetic(root)?;
-    let real = if settings.quick {
-        Vec::new()
+    let (real, on_paper) = if settings.quick {
+        (Vec::new(), Vec::new())
     } else {
-        corpus::real(root)?
+        (corpus::real(root)?, corpus::on_paper(root)?)
     };
     let (sizes, variants): (&[u32], &[Variant]) = if settings.quick {
         (
@@ -328,7 +334,7 @@ pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
             for &variant in variants {
                 let id = case_id(&drawing.entry.id, size, variant);
                 let case = case(&drawing.entry, id, Some(size), &variant.name());
-                let jobs = runner.convert(&case, &drawing.input(size, variant)?);
+                let jobs = runner.convert(&Engine::ALL, &case, &drawing.input(size, variant)?);
                 groups
                     .entry(transparent && variant.on_white())
                     .or_default()
@@ -344,8 +350,26 @@ pub fn run(root: &Path, settings: &Settings) -> Result<Vec<CaseResult>> {
             }));
         }
     }
+    for drawing in &on_paper {
+        let mut jobs = Vec::new();
+        for light in Light::ALL {
+            let entry = &drawing.entry;
+            let id = corpus::photo_id(&entry.id, light);
+            let case = case(entry, id, None, light.name());
+            jobs.extend(runner.convert(&Engine::PHOTO, &case, &drawing.photo(light)?));
+        }
+        units.push(Unit {
+            subject: Subject::Synthetic {
+                drawing,
+                size: photo::SIZE as usize,
+                on_white: true,
+            },
+            jobs,
+        });
+    }
     for (entry, image) in &real {
-        let jobs = runner.convert(&case(entry, entry.id.clone(), None, "originale"), image);
+        let case = case(entry, entry.id.clone(), None, "originale");
+        let jobs = runner.convert(&Engine::ALL, &case, image);
         units.push(Unit {
             subject: Subject::Real(image),
             jobs,

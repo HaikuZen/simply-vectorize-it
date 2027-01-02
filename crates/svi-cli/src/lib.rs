@@ -15,6 +15,8 @@ pub fn vectorize(image: &RgbaImage, options: &Options) -> Result<String, Error> 
 pub enum Engine {
     /// Motore del progetto, in `svi-core`.
     Svi,
+    /// Lo stesso, per le foto di disegni su carta.
+    SviPaper,
     /// VTracer con la configurazione predefinita (livelli sovrapposti).
     Vtracer,
     /// VTracer predefinito, ma con confini condivisi tra regioni adiacenti.
@@ -22,11 +24,21 @@ pub enum Engine {
 }
 
 impl Engine {
+    /// Motori per le immagini qualsiasi.
     pub const ALL: [Self; 3] = [Self::Svi, Self::Vtracer, Self::VtracerCutout];
+    /// Motori per le foto di disegni su carta.
+    pub const PHOTO: [Self; 3] = [Self::Svi, Self::SviPaper, Self::Vtracer];
+
+    /// Dice se un motore ha questo nome.
+    pub fn named(name: &str) -> bool {
+        let mut known = Self::ALL.iter().chain(&Self::PHOTO);
+        known.any(|engine| engine.name() == name)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Svi => "svi",
+            Self::SviPaper => "svi-carta",
             Self::Vtracer => "vtracer",
             Self::VtracerCutout => "vtracer-cutout",
         }
@@ -34,8 +46,12 @@ impl Engine {
 
     /// Converte con le impostazioni predefinite del motore.
     pub fn vectorize(self, image: &RgbaImage) -> Result<String, Error> {
-        if self == Self::Svi {
-            return vectorize(image, &Options::default());
+        if matches!(self, Self::Svi | Self::SviPaper) {
+            let options = Options {
+                paper: self == Self::SviPaper,
+                ..Options::default()
+            };
+            return vectorize(image, &options);
         }
         let mut config = vtracer::Config::default();
         if self == Self::VtracerCutout {

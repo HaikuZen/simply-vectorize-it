@@ -19,6 +19,7 @@ mod letters;
 mod merge;
 mod mixture;
 mod palette;
+mod paper;
 mod path;
 mod primitive;
 mod print;
@@ -95,6 +96,10 @@ pub struct Options {
     /// gradualmente, e fonde quelle che ne sono fasce. Senza, ogni regione ha un
     /// colore solo.
     pub gradients: bool,
+    /// Foto di un disegno su carta: toglie luce, ombre e ciò che sta attorno al
+    /// foglio, e lascia pochi inchiostri sul bianco, senza
+    /// sfumature. Ignora `detail`. Se la carta non si trova non ha effetto.
+    pub paper: bool,
 }
 
 impl Default for Options {
@@ -108,6 +113,7 @@ impl Default for Options {
             group_by_color: false,
             seal_seams: true,
             gradients: true,
+            paper: false,
         }
     }
 }

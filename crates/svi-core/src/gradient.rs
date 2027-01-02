@@ -104,6 +104,16 @@ pub struct Found {
     pub even: Vec<bool>,
 }
 
+impl Found {
+    /// Nessuna sfumatura.
+    pub fn flat(regions: usize) -> Self {
+        Self {
+            gradients: vec![None; regions],
+            even: vec![true; regions],
+        }
+    }
+}
+
 /// Somme sui pixel interni di una regione.
 #[derive(Clone, Copy, Default)]
 pub struct Sums {

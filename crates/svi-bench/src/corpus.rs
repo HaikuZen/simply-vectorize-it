@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use svi_core::{Limits, RgbaImage};
 
 use crate::Result;
+use crate::photo::{self, Light};
 use crate::raster::Vector;
 
 pub const SIZES: [u32; 4] = [48, 128, 256, 512];
@@ -76,12 +77,7 @@ impl Drawing {
                 .render(side, side, variant != Variant::Crisp, variant.on_white())?;
         if let Variant::Jpeg(quality) = variant {
             let rgb: Vec<u8> = raster.over(255).into_iter().flatten().collect();
-            let mut bytes = Vec::new();
-            let mut encoder = Encoder::new(&mut bytes, quality);
-            encoder.set_sampling_factor(SamplingFactor::F_2_2);
-            let side = u16::try_from(size)?;
-            encoder.encode(&rgb, side, side, ColorType::Rgb)?;
-            return Ok(svi_cli::decode(&bytes, &Limits::default())?);
+            return jpeg(&rgb, size, quality);
         }
         Ok(RgbaImage::new(
             size,
@@ -90,11 +86,36 @@ impl Drawing {
             &Limits::default(),
         )?)
     }
+
+    /// Finta fotografia del disegno su carta.
+    pub fn photo(&self, light: Light) -> Result<RgbaImage> {
+        let side = photo::SIZE as usize;
+        let raster = self.vector.render(side, side, true, true)?;
+        jpeg(&photo::shoot(&raster, light), photo::SIZE, 90)
+    }
+}
+
+/// Comprime in JPEG 4:2:0 e decodifica.
+fn jpeg(rgb: &[u8], size: u32, quality: u8) -> Result<RgbaImage> {
+    let mut bytes = Vec::new();
+    let mut encoder = Encoder::new(&mut bytes, quality);
+    encoder.set_sampling_factor(SamplingFactor::F_2_2);
+    let side = u16::try_from(size)?;
+    encoder.encode(rgb, side, side, ColorType::Rgb)?;
+    Ok(svi_cli::decode(&bytes, &Limits::default())?)
 }
 
 pub fn synthetic(root: &Path) -> Result<Vec<Drawing>> {
-    let dir = root.join("corpus/synthetic");
-    manifest(&dir)?
+    drawings(&root.join("corpus/synthetic"))
+}
+
+/// Disegni da fotografare.
+pub fn on_paper(root: &Path) -> Result<Vec<Drawing>> {
+    drawings(&root.join("corpus/photo"))
+}
+
+fn drawings(dir: &Path) -> Result<Vec<Drawing>> {
+    manifest(dir)?
         .into_iter()
         .map(|entry| {
             let svg = fs::read_to_string(dir.join(&entry.file))
@@ -134,9 +155,20 @@ fn hex_digest(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Impronte dei pixel di ingresso di ogni caso sintetico.
-pub fn hashes(drawings: &[Drawing]) -> Result<BTreeMap<String, String>> {
+pub fn photo_id(image: &str, light: Light) -> String {
+    format!("{image}-{}", light.name())
+}
+
+/// Impronte dei pixel di ingresso di ogni caso sintetico e di ogni finta foto.
+pub fn hashes(drawings: &[Drawing], on_paper: &[Drawing]) -> Result<BTreeMap<String, String>> {
     let mut out = BTreeMap::new();
+    for drawing in on_paper {
+        for light in Light::ALL {
+            let image = drawing.photo(light)?;
+            let id = photo_id(&drawing.entry.id, light);
+            out.insert(id, hex_digest(image.pixels()));
+        }
+    }
     for drawing in drawings {
         for size in SIZES {
             for variant in Variant::ALL {

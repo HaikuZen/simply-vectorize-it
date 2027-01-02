@@ -64,8 +64,10 @@ fn table(out: &mut String, groups: &[(String, Vec<&CaseResult>)]) {
 
 pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<String> {
     let engines: BTreeSet<&str> = results.iter().map(|r| r.engine.as_str()).collect();
-    let (synthetic, real): (Vec<&CaseResult>, Vec<&CaseResult>) =
+    let (synthetic, others): (Vec<&CaseResult>, Vec<&CaseResult>) =
         results.iter().partition(|r| r.size.is_some());
+    let (photos, real): (Vec<&CaseResult>, Vec<&CaseResult>) =
+        others.into_iter().partition(|r| r.category == PHOTO);
     let cases: BTreeSet<&str> = synthetic.iter().map(|r| r.case.as_str()).collect();
     let mut out = String::from("# Benchmark di vettorizzazione\n\n");
     let _ = writeln!(
@@ -91,6 +93,11 @@ pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<S
         let cases = synthetic.iter().copied();
         cases.filter(|r| r.engine == engine).collect()
     };
+    // Il motore per le foto non ha altri casi.
+    let engines: BTreeSet<&str> = engines
+        .into_iter()
+        .filter(|e| synthetic.iter().any(|r| r.engine == *e))
+        .collect();
     let overall: Vec<_> = engines.iter().map(|e| ((*e).to_owned(), of(e))).collect();
     table(&mut out, &overall);
     if let Some(engine) = engines.first() {
@@ -148,6 +155,19 @@ pub fn markdown(results: &[CaseResult], quick: bool, repeats: usize) -> Result<S
         worst(&mut out, of(engine));
     }
 
+    if !photos.is_empty() {
+        out.push_str("## Finte foto di disegni su carta\n\nIl riferimento è il disegno su bianco, senza luce, grana né tavolo.\n\n");
+        let used: BTreeSet<&str> = photos.iter().map(|r| r.engine.as_str()).collect();
+        let average = used.iter().map(|e| {
+            let cases = photos.iter().copied().filter(|r| r.engine == *e);
+            ((*e).to_owned(), cases.collect())
+        });
+        let single = photos
+            .iter()
+            .map(|r| (format!("{} · {}", r.case, r.engine), vec![*r]));
+        table(&mut out, &average.chain(single).collect::<Vec<_>>());
+    }
+
     if !real.is_empty() {
         out.push_str("## Immagini reali\n\nManca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono all'immagine di ingresso, artefatti JPEG compresi.\n\n");
         let groups: Vec<_> = real
@@ -179,6 +199,9 @@ fn worst(out: &mut String, mut cases: Vec<&CaseResult>) {
     table(out, &groups);
 }
 
+/// Categoria delle finte foto.
+const PHOTO: &str = "foto";
+
 fn resources(out: &mut String, results: &[CaseResult], engines: &BTreeSet<&str>) {
     out.push_str("## Tempo e memoria\n\nDipendono dalla macchina: confrontare solo valori della stessa esecuzione.\n\n| Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |\n| --- | --- | --: | --: | --: |\n");
     for engine in engines {
@@ -186,7 +209,7 @@ fn resources(out: &mut String, results: &[CaseResult], engines: &BTreeSet<&str>)
             let cases = || {
                 results
                     .iter()
-                    .filter(move |r| r.engine == *engine && r.size == size)
+                    .filter(move |r| r.engine == *engine && r.size == size && r.category != PHOTO)
             };
             let mut times: Vec<f64> = cases().filter_map(|r| r.time_ms).collect();
             if times.is_empty() {
@@ -210,7 +233,7 @@ fn paired(out: &mut String, results: &[CaseResult], engines: &BTreeSet<&str>) {
     let external: Vec<&str> = engines
         .iter()
         .copied()
-        .filter(|e| !svi_cli::Engine::ALL.iter().any(|known| known.name() == *e))
+        .filter(|e| !svi_cli::Engine::named(e))
         .collect();
     for name in external {
         let covered: BTreeSet<&str> = results
