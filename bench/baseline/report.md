@@ -2,7 +2,7 @@
 
 - Modalità: completa
 - Casi sintetici: 528
-- Motori: svi, vector-magic, vtracer, vtracer-cutout
+- Motori: svi, svi-carta, vector-magic, vtracer, vtracer-cutout
 - Tempo: mediana di 3 esecuzioni, un motore alla volta
 
 Salvo indicazione contraria i valori sono medie sui casi. Più basso è meglio, tranne SSIM. Le definizioni sono in `bench/README.md`.
@@ -64,23 +64,6 @@ Casi peggiori per ΔE medio:
 | etichetta@48-netto | 1 | 5,07 | 27,37 | 7,19 | 0,00 | 0,7606 | 0,00 | 0,634 (17,4%) | 0,193 (0,1%) | 85 | 21 | 0,0 | 0,0 |
 | marina@48-netto | 1 | 5,05 | 27,86 | 6,06 | 2,16 | 0,5677 | 0,00 | 2,269 (65,8%) | 0,270 (0,0%) | 48 | 10 | 0,0 | 0,0 |
 | etichetta@48-jpeg50 | 1 | 4,79 | 16,31 | 5,76 | 2,46 | 0,9039 | 0,00 | 0,456 (11,8%) | 0,183 (0,4%) | 76 | 17 | 0,0 | 0,0 |
-
-### vector-magic
-
-Per variante di ingresso:
-
-| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-
-Per dimensione:
-
-| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-
-Per categoria:
-
-| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
 
 ### vtracer
 
@@ -178,6 +161,40 @@ Casi peggiori per ΔE medio:
 | etichetta@48-jpeg85 | 1 | 7,84 | 24,32 | 9,04 | 4,99 | 0,7392 | 2,43 | 0,546 (16,2%) | 0,651 (22,3%) | 322 | 32 | 1,0 | 56,3 |
 | bersaglio@48-jpeg50 | 1 | 7,67 | 20,21 | 9,56 | 3,13 | 0,8891 | 4,10 | 0,228 (0,0%) | 0,902 (35,8%) | 386 | 45 | 0,0 | 98,6 |
 
+## Finte foto di disegni su carta
+
+Il riferimento è il disegno su bianco, senza luce, grana né tavolo.
+
+| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
+| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| svi | 8 | 23,80 | 66,84 | 12,28 | 24,90 | 0,8339 | 1,92 | 0,123 (0,6%) | 26,777 (37,5%) | 3256 | 160 | 0,0 | 7,8 |
+| svi-carta | 8 | 0,72 | 4,78 | 4,10 | 0,40 | 0,9948 | 0,00 | 0,108 (0,3%) | 0,094 (0,1%) | 383 | 38 | 0,0 | 0,0 |
+| vtracer | 8 | 23,70 | 63,69 | 17,51 | 24,31 | 0,8141 | 1,34 | 0,435 (3,9%) | 18,752 (47,8%) | 6300 | 462 | 0,0 | 0,0 |
+| casa-finestra · svi | 1 | 17,26 | 50,03 | 10,10 | 18,37 | 0,8595 | 2,63 | 0,142 (0,4%) | 21,681 (35,0%) | 5293 | 271 | 0,0 | 11,5 |
+| casa-lampada · svi | 1 | 29,69 | 83,79 | 16,88 | 31,67 | 0,7892 | 1,25 | 0,130 (0,9%) | 11,283 (18,7%) | 999 | 127 | 0,0 | 1,4 |
+| foglie-finestra · svi | 1 | 17,73 | 48,99 | 8,39 | 18,58 | 0,8709 | 2,61 | 0,114 (0,7%) | 35,819 (48,9%) | 5651 | 204 | 0,0 | 21,2 |
+| foglie-lampada · svi | 1 | 29,92 | 84,51 | 11,03 | 31,64 | 0,8059 | 1,09 | 0,128 (1,1%) | 19,482 (26,4%) | 1324 | 58 | 0,0 | 1,5 |
+| gatto-finestra · svi | 1 | 17,97 | 49,09 | 10,71 | 18,55 | 0,8675 | 2,70 | 0,098 (0,4%) | 38,140 (52,2%) | 5558 | 258 | 0,0 | 11,7 |
+| gatto-lampada · svi | 1 | 30,53 | 84,51 | 16,46 | 31,63 | 0,8010 | 1,18 | 0,118 (0,7%) | 20,573 (27,7%) | 985 | 95 | 0,0 | 1,7 |
+| tazza-finestra · svi | 1 | 17,73 | 50,03 | 10,33 | 18,22 | 0,8710 | 2,77 | 0,127 (0,3%) | 42,329 (57,6%) | 5416 | 214 | 0,0 | 11,6 |
+| tazza-lampada · svi | 1 | 29,56 | 83,79 | 14,37 | 30,58 | 0,8066 | 1,12 | 0,129 (0,4%) | 24,911 (33,5%) | 823 | 52 | 0,0 | 1,7 |
+| casa-finestra · svi-carta | 1 | 0,66 | 5,17 | 3,38 | 0,24 | 0,9926 | 0,00 | 0,133 (0,8%) | 0,087 (0,1%) | 467 | 75 | 0,0 | 0,0 |
+| casa-lampada · svi-carta | 1 | 1,03 | 6,36 | 4,45 | 0,50 | 0,9898 | 0,00 | 0,142 (0,8%) | 0,094 (0,0%) | 467 | 77 | 0,0 | 0,0 |
+| foglie-finestra · svi-carta | 1 | 0,62 | 3,61 | 4,28 | 0,28 | 0,9962 | 0,00 | 0,102 (0,3%) | 0,099 (0,2%) | 354 | 8 | 0,0 | 0,0 |
+| foglie-lampada · svi-carta | 1 | 0,73 | 4,57 | 4,79 | 0,35 | 0,9961 | 0,00 | 0,098 (0,2%) | 0,095 (0,1%) | 355 | 8 | 0,0 | 0,0 |
+| gatto-finestra · svi-carta | 1 | 0,31 | 3,56 | 2,94 | 0,10 | 0,9973 | 0,00 | 0,071 (0,2%) | 0,069 (0,0%) | 393 | 47 | 0,0 | 0,0 |
+| gatto-lampada · svi-carta | 1 | 0,35 | 3,74 | 3,42 | 0,11 | 0,9969 | 0,00 | 0,077 (0,1%) | 0,075 (0,0%) | 398 | 47 | 0,0 | 0,0 |
+| tazza-finestra · svi-carta | 1 | 0,95 | 5,06 | 4,54 | 0,71 | 0,9947 | 0,00 | 0,126 (0,1%) | 0,122 (0,1%) | 321 | 22 | 0,0 | 0,0 |
+| tazza-lampada · svi-carta | 1 | 1,12 | 6,14 | 4,99 | 0,86 | 0,9943 | 0,00 | 0,115 (0,0%) | 0,113 (0,0%) | 311 | 22 | 0,0 | 0,0 |
+| casa-finestra · vtracer | 1 | 17,71 | 45,96 | 14,91 | 18,15 | 0,8321 | 1,99 | 0,417 (4,0%) | 15,260 (43,8%) | 6651 | 469 | 0,0 | 0,0 |
+| casa-lampada · vtracer | 1 | 29,68 | 81,41 | 20,32 | 31,13 | 0,7545 | 0,97 | 0,393 (2,4%) | 6,431 (36,8%) | 6962 | 485 | 0,0 | 0,0 |
+| foglie-finestra · vtracer | 1 | 17,91 | 45,96 | 15,11 | 18,17 | 0,8520 | 1,74 | 0,455 (5,0%) | 27,110 (50,7%) | 7460 | 506 | 0,0 | 0,0 |
+| foglie-lampada · vtracer | 1 | 29,55 | 81,41 | 16,14 | 30,77 | 0,7857 | 0,77 | 0,412 (4,0%) | 14,013 (39,6%) | 6395 | 452 | 0,0 | 0,0 |
+| gatto-finestra · vtracer | 1 | 17,95 | 45,96 | 17,06 | 18,02 | 0,8537 | 1,74 | 0,444 (4,5%) | 28,577 (54,7%) | 6196 | 483 | 0,0 | 0,0 |
+| gatto-lampada · vtracer | 1 | 30,09 | 81,41 | 21,66 | 30,75 | 0,7814 | 0,81 | 0,425 (4,2%) | 15,136 (43,5%) | 5347 | 449 | 0,0 | 0,0 |
+| tazza-finestra · vtracer | 1 | 17,67 | 45,96 | 15,97 | 17,78 | 0,8609 | 1,80 | 0,507 (4,8%) | 29,088 (60,7%) | 6130 | 438 | 0,0 | 0,0 |
+| tazza-lampada · vtracer | 1 | 29,06 | 81,41 | 18,93 | 29,73 | 0,7921 | 0,89 | 0,425 (2,7%) | 14,399 (52,8%) | 5259 | 412 | 0,0 | 0,0 |
+
 ## Immagini reali
 
 Manca un SVG originale: niente distanza dei contorni. ΔE e SSIM si riferiscono all'immagine di ingresso, artefatti JPEG compresi.
@@ -235,32 +252,21 @@ Dipendono dalla macchina: confrontare solo valori della stessa esecuzione.
 
 | Motore | Ingresso | Tempo mediano, ms | Tempo massimo, ms | Picco di memoria massimo, MiB |
 | --- | --- | --: | --: | --: |
-| svi | 48 px | 1,7 | 10,3 | 0,3 |
-| svi | 128 px | 6,1 | 50,0 | 1,7 |
-| svi | 256 px | 18,6 | 125,9 | 6,8 |
-| svi | 512 px | 65,3 | 216,5 | 25,4 |
-| svi | reali | 880,0 | 1939,2 | 69,8 |
-| vtracer | 48 px | 0,6 | 2,6 | 0,8 |
-| vtracer | 128 px | 2,3 | 15,6 | 3,2 |
-| vtracer | 256 px | 6,6 | 48,1 | 6,9 |
-| vtracer | 512 px | 21,9 | 148,0 | 27,3 |
-| vtracer | reali | 746,8 | 4451,2 | 200,4 |
-| vtracer-cutout | 48 px | 0,7 | 2,1 | 0,8 |
-| vtracer-cutout | 128 px | 2,3 | 12,7 | 3,2 |
-| vtracer-cutout | 256 px | 6,7 | 43,1 | 6,9 |
-| vtracer-cutout | 512 px | 22,1 | 144,2 | 27,3 |
-| vtracer-cutout | reali | 663,9 | 4176,1 | 200,4 |
-
-## Confronto con vector-magic
-
-Solo i casi disponibili per vector-magic.
-
-| | Casi | ΔE medio | ΔE p95 | ΔE bordi | ΔE piatte | SSIM | Gradini % | Contorni persi, px (oltre 1 px) | Contorni spuri, px (oltre 1 px) | Nodi | Tracciati | Fessure px² | Trasparenza px² |
-| --- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
-| svi | 2 | 1,19 | 5,99 | 4,07 | 0,24 | 0,9847 | 0,11 | – | – | 11484 | 854 | 0,0 | 0,0 |
-| vector-magic | 2 | 1,44 | 8,00 | 5,17 | 0,20 | 0,9616 | 0,12 | – | – | 9230 | 761 | 0,0 | 10095,2 |
-| vtracer | 2 | 1,85 | 8,27 | 6,31 | 0,39 | 0,9401 | 0,10 | – | – | 31768 | 2680 | 0,0 | 0,0 |
-| vtracer-cutout | 2 | 1,62 | 8,06 | 5,36 | 0,39 | 0,9487 | 0,10 | – | – | 30790 | 2552 | 0,0 | 9604,1 |
+| svi | 48 px | 1,7 | 10,4 | 0,3 |
+| svi | 128 px | 6,2 | 50,1 | 1,7 |
+| svi | 256 px | 18,8 | 126,8 | 6,8 |
+| svi | 512 px | 67,5 | 218,1 | 25,4 |
+| svi | reali | 906,1 | 1953,9 | 69,8 |
+| vtracer | 48 px | 0,7 | 2,6 | 0,8 |
+| vtracer | 128 px | 2,3 | 15,7 | 3,2 |
+| vtracer | 256 px | 6,6 | 49,0 | 6,9 |
+| vtracer | 512 px | 22,1 | 148,5 | 27,3 |
+| vtracer | reali | 762,7 | 3668,0 | 200,4 |
+| vtracer-cutout | 48 px | 0,7 | 2,2 | 0,8 |
+| vtracer-cutout | 128 px | 2,3 | 12,9 | 3,2 |
+| vtracer-cutout | 256 px | 6,7 | 43,8 | 6,9 |
+| vtracer-cutout | 512 px | 22,2 | 146,8 | 27,3 |
+| vtracer-cutout | reali | 689,2 | 3438,2 | 200,4 |
 
 ## Precisione della distanza dei contorni
 

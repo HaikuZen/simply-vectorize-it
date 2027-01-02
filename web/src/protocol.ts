@@ -11,6 +11,8 @@ export interface Settings {
   groupByColor: boolean;
   sealSeams: boolean;
   gradients: boolean;
+  /** Foto di un disegno su carta. */
+  paper: boolean;
 }
 
 export interface Opened {
@@ -43,6 +45,8 @@ export interface Converted {
   milliseconds: number;
   /** Dettaglio usato; `null` se per questa immagine non ha effetto. */
   detail: number | null;
+  /** La foto di un foglio, e il foglio è stato trovato. */
+  onPaper: boolean;
   /** Presente quando la segmentazione è stata ricalcolata. */
   parts: Parts | undefined;
   /** Per ogni regione, quella disegnata a cui appartiene dopo le modifiche. */

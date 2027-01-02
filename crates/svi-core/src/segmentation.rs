@@ -16,7 +16,7 @@ use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL, simplicity};
 use crate::{
     Error, Options, RgbaImage, denoise, edge, fit, halo, ink, letters, merge, mixture, palette,
-    print, svg,
+    paper, print, svg,
 };
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
@@ -26,6 +26,8 @@ pub struct Segmentation {
     /// Ampiezza degli artefatti JPEG.
     noise: f32,
     detail: Option<u8>,
+    /// Il foglio di una foto è stato trovato.
+    on_paper: bool,
     palette: Vec<[u8; 4]>,
     regions: Regions,
     found: Found,
@@ -77,6 +79,23 @@ impl Noisy<'_> {
         }
         // Se il dettaglio la rende troppo complessa, resta quella piatta.
         Ok(self.divide(PAINTED_DETAIL, Some(&flat)).unwrap_or(flat))
+    }
+
+    /// Il disegno di un foglio fotografato, nei suoi inchiostri.
+    fn divide_drawing(&self) -> Result<Divided, Error> {
+        let flat = self.divide(0, None)?;
+        let solid = |i: usize| self.source[i] == i as u32;
+        let (width, height) = (self.width, self.height);
+        let most = self.options.colors.map(usize::from);
+        let print = print::separate(self.raw, &flat.0, solid, width, height, most);
+        let Some(mut indexed) = print else {
+            return Ok(flat);
+        };
+        let regions = regions::segment(&mut indexed, width, height, self.options.min_area);
+        if regions.areas.len() - 1 > MAX_REGIONS {
+            return Err(Error::TooComplex);
+        }
+        Ok((indexed, regions, Some(0)))
     }
 
     /// Una stampa a pochi inchiostri, divisa in quelli. Non se il numero di colori
@@ -193,6 +212,8 @@ impl Noisy<'_> {
     }
 }
 
+/// Anche la carta più liscia ha una grana.
+const MIN_PAPER_NOISE: f32 = 0.01;
 /// Pixel esaminati per distinguere un'immagine dipinta dalla grafica piatta.
 const MAX_SAMPLES: usize = 1 << 16;
 /// Un'immagine in cui il colore cambia soprattutto piano è dipinta anche se le zone
@@ -214,13 +235,20 @@ pub struct Drawing {
 }
 
 impl Segmentation {
-    /// Usa, dei parametri, numero di colori, area minima e dettaglio.
+    /// Usa, dei parametri, numero di colori, area minima, dettaglio e carta.
     pub fn new(image: &RgbaImage, options: &Options) -> Result<Self, Error> {
         options.check()?;
         let (width, height) = (image.width as usize, image.height as usize);
-        let raw = image.pixels.as_chunks::<4>().0;
+        let sheet = options.paper.then(|| paper::clean(image)).flatten();
+        let raw = match &sheet {
+            Some(pixels) => pixels,
+            None => image.pixels.as_chunks::<4>().0,
+        };
         let mut pixels: Vec<Blend> = raw.iter().map(|&p| blend(p)).collect();
-        let noise = denoise::estimate(&pixels, width, height);
+        let mut noise = denoise::estimate(&pixels, width, height);
+        if sheet.is_some() {
+            noise = noise.max(MIN_PAPER_NOISE);
+        }
         let (indexed, regions, detail);
         if noise > 0.0 {
             pixels = denoise::smooth(pixels, width, height, noise);
@@ -239,7 +267,11 @@ impl Segmentation {
                 noise,
                 options,
             };
-            (indexed, regions, detail) = noisy.divide_best()?;
+            (indexed, regions, detail) = if sheet.is_some() {
+                noisy.divide_drawing()?
+            } else {
+                noisy.divide_best()?
+            };
         } else {
             let resolved = mixture::resolve(image);
             let mut flat = palette::build(&resolved, options.colors, palette::SAME_COLOR);
@@ -254,12 +286,22 @@ impl Segmentation {
             Some(0) => Tints::Noisy,
             Some(_) => Tints::Painted,
         };
-        let found = gradient::find(&pixels, &indexed.palette, &regions, tints);
-        let fusion = fusion::fuse(&pixels, &indexed.palette, &regions, &found, tints);
+        let (found, fusion) = if sheet.is_some() {
+            // Un'ombra rimasta non è una sfumatura del disegno.
+            (
+                Found::flat(regions.colors.len()),
+                Fusion::none(regions.colors.len()),
+            )
+        } else {
+            let found = gradient::find(&pixels, &indexed.palette, &regions, tints);
+            let fusion = fusion::fuse(&pixels, &indexed.palette, &regions, &found, tints);
+            (found, fusion)
+        };
         Ok(Self {
             pixels,
             noise,
             detail,
+            on_paper: sheet.is_some(),
             palette: indexed.palette,
             regions,
             found,
@@ -271,6 +313,12 @@ impl Segmentation {
     /// parametro non ha effetto.
     pub fn detail(&self) -> Option<u8> {
         self.detail
+    }
+
+    /// Dice se con [`Options::paper`] il foglio è stato trovato. Altrimenti
+    /// l'immagine è convertita come al solito.
+    pub fn on_paper(&self) -> bool {
+        self.on_paper
     }
 
     /// Regione di ogni pixel, riga per riga. Le regioni si contano da 1.

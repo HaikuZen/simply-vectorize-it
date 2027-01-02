@@ -38,6 +38,7 @@ function open(file: ArrayBuffer): Opened {
     groupByColor: settings.groupByColor,
     sealSeams: settings.sealSeams,
     gradients: settings.gradients,
+    paper: settings.paper,
   };
   settings.free();
   const rgba = picture.rgba() as Uint8Array<ArrayBuffer>;
@@ -56,8 +57,9 @@ function convert(wanted: Settings, edits: Edits): Converted {
     settings.groupByColor = wanted.groupByColor;
     settings.sealSeams = wanted.sealSeams;
     settings.gradients = wanted.gradients;
+    settings.paper = wanted.paper;
     const start = performance.now();
-    const key = `${wanted.colors}/${wanted.minArea}/${wanted.detail}`;
+    const key = `${wanted.colors}/${wanted.minArea}/${wanted.detail}/${wanted.paper}`;
     const fresh = !parts || key !== partsKey;
     if (!parts || fresh) {
       forgetParts();
@@ -77,7 +79,8 @@ function convert(wanted: Settings, edits: Edits): Converted {
     const sent = fresh
       ? ({ labels: parts.labels(), colors: parts.colors(), palette: parts.palette() } as SentParts)
       : undefined;
-    return { svg, milliseconds, detail: parts.detail() ?? null, parts: sent, groups };
+    const detail = parts.detail() ?? null;
+    return { svg, milliseconds, detail, onPaper: parts.onPaper(), parts: sent, groups };
   } finally {
     settings.free();
   }

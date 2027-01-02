@@ -3,6 +3,7 @@
 pub mod alloc;
 pub mod corpus;
 pub mod metrics;
+pub mod photo;
 pub mod raster;
 pub mod report;
 pub mod run;

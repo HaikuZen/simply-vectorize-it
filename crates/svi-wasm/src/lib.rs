@@ -100,6 +100,17 @@ impl Settings {
     pub fn set_gradients(&mut self, value: bool) {
         self.0.gradients = value;
     }
+
+    /// Foto di un disegno su carta.
+    #[wasm_bindgen(getter)]
+    pub fn paper(&self) -> bool {
+        self.0.paper
+    }
+
+    #[wasm_bindgen(setter)]
+    pub fn set_paper(&mut self, value: bool) {
+        self.0.paper = value;
+    }
 }
 
 /// Immagine decodificata, pronta per una o più conversioni.
@@ -137,7 +148,7 @@ impl Picture {
         self.0.pixels().to_vec()
     }
 
-    /// Divide in regioni; dei parametri usa colori, area minima e dettaglio.
+    /// Divide in regioni; dei parametri usa colori, area minima, dettaglio e carta.
     pub fn segment(&self, settings: &Settings) -> Result<Parts, JsError> {
         Segmentation::new(&self.0, &settings.0)
             .map(Parts)
@@ -169,6 +180,12 @@ impl Parts {
     /// Dettaglio usato; `undefined` se per questa immagine non ha effetto.
     pub fn detail(&self) -> Option<u8> {
         self.0.detail()
+    }
+
+    /// Dice se è la foto di un foglio, e il foglio è stato trovato.
+    #[wasm_bindgen(js_name = onPaper)]
+    pub fn on_paper(&self) -> bool {
+        self.0.on_paper()
     }
 
     /// Disegna l'SVG. `palette` è la palette modificata, `regions` e `colors`

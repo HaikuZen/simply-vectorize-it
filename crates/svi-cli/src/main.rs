@@ -54,6 +54,11 @@ struct Tuning {
     /// Un colore solo per ogni forma, senza sfumature.
     #[arg(long)]
     no_gradients: bool,
+    /// Foto di un disegno su carta: toglie luce, ombre e tavolo e lascia pochi
+    /// inchiostri sul bianco, senza sfumature. Non usa `--detail`, e non ha effetto
+    /// se la carta non si trova.
+    #[arg(long)]
+    paper: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -97,6 +102,7 @@ fn convert(input: &Path, output: &Path, engine: EngineArg, tuning: &Tuning) -> R
                 group_by_color: tuning.group_by_color,
                 seal_seams: !tuning.no_seal,
                 gradients: !tuning.no_gradients,
+                paper: tuning.paper,
             };
             vectorize(&image, &options)?
         }

@@ -52,6 +52,16 @@ pub struct Fusion {
     pub gradients: Vec<Option<Gradient>>,
 }
 
+impl Fusion {
+    /// Ogni regione per conto suo.
+    pub fn none(regions: usize) -> Self {
+        Self {
+            roots: (0..regions as u32).collect(),
+            gradients: vec![None; regions],
+        }
+    }
+}
+
 /// Tratto del confine tra due regioni in una zona dell'immagine.
 #[derive(Default)]
 struct Seam {

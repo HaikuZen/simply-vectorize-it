@@ -1,0 +1,36 @@
+{
+  "immagini": [
+    {
+      "id": "gatto",
+      "file": "gatto.svg",
+      "categoria": "foto",
+      "descrizione": "Gatto a penna, due inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "casa",
+      "file": "casa.svg",
+      "categoria": "foto",
+      "descrizione": "Casa a tratteggio, tre inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "tazza",
+      "file": "tazza.svg",
+      "categoria": "foto",
+      "descrizione": "Tazza con una grande zona piena, due inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    },
+    {
+      "id": "foglie",
+      "file": "foglie.svg",
+      "categoria": "foto",
+      "descrizione": "Ramo con foglie e nervature, due inchiostri",
+      "origine": "Scritto per questo progetto",
+      "licenza": "MIT OR Apache-2.0"
+    }
+  ]
+}

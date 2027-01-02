@@ -173,7 +173,7 @@ async function convert(quiet = false): Promise<void> {
       "Conversione in corso…",
       converter.convert(read(), edits),
     );
-    const { svg, milliseconds, detail } = converted;
+    const { svg, milliseconds, detail, onPaper } = converted;
     const blob = new Blob([svg], { type: "image/svg+xml" });
     const url = URL.createObjectURL(blob);
     const next = new Image();
@@ -194,6 +194,8 @@ async function convert(quiet = false): Promise<void> {
     if (field("autoDetail").checked) field("detail").value = String(detail ?? 0);
     element("detail-note").textContent =
       detail === null ? DETAIL_UNUSED : "Basso per loghi e scritte, alto per volti e illustrazioni.";
+    element("paper-note").textContent =
+      field("paper").checked && !onPaper ? PAPER_UNUSED : PAPER_NOTE;
     describe();
     place();
     if (old) URL.revokeObjectURL(old);
@@ -238,6 +240,7 @@ function read(): Settings {
     groupByColor: field("groupByColor").checked,
     sealSeams: field("sealSeams").checked,
     gradients: field("gradients").checked,
+    paper: field("paper").checked,
   };
 }
 
@@ -252,6 +255,7 @@ function fill(settings: Settings): void {
   field("groupByColor").checked = settings.groupByColor;
   field("sealSeams").checked = settings.sealSeams;
   field("gradients").checked = settings.gradients;
+  field("paper").checked = settings.paper;
   describe();
 }
 
@@ -261,8 +265,12 @@ function describe(): void {
   field("auto").disabled = locked;
   field("minArea").disabled = locked;
   field("colors").disabled = locked || field("auto").checked;
-  field("autoDetail").disabled = locked;
-  field("detail").disabled = locked || field("autoDetail").checked;
+  // Un disegno su carta ha solo inchiostri pieni.
+  const paper = field("paper").checked;
+  field("paper").disabled = locked;
+  field("gradients").disabled = paper;
+  field("autoDetail").disabled = locked || paper;
+  field("detail").disabled = locked || paper || field("autoDetail").checked;
   element("locked").hidden = !locked;
   for (const slider of form.querySelectorAll<HTMLInputElement>("input[type=range]")) {
     const unit = slider.name === "minArea" || slider.name === "tolerance" ? " px" : "";
@@ -283,8 +291,11 @@ function describe(): void {
 
 const DETAIL_UNUSED = "Senza effetto qui: l’immagine non ha artefatti JPEG né trame.";
 
+const PAPER_NOTE = "Toglie luce, ombre e tavolo; restano pochi inchiostri sul bianco.";
+const PAPER_UNUSED = "Senza effetto qui: il foglio non si riconosce.";
+
 /** Parametri che cambiano la segmentazione, e non solo il disegno. */
-const SEGMENTING = ["auto", "colors", "minArea", "autoDetail", "detail"];
+const SEGMENTING = ["auto", "colors", "minArea", "autoDetail", "detail", "paper"];
 
 form.addEventListener("input", ({ target }) => {
   if (image && SEGMENTING.includes((target as HTMLInputElement).name)) editor.reset(image);
@@ -296,9 +307,9 @@ form.addEventListener("input", ({ target }) => {
 form.addEventListener("reset", (event) => {
   event.preventDefault();
   if (!defaults) return;
-  const { colors, minArea, detail } = editor.edited ? read() : defaults;
+  const { colors, minArea, detail, paper } = editor.edited ? read() : defaults;
   if (image && !editor.edited) editor.reset(image);
-  fill({ ...defaults, colors, minArea, detail });
+  fill({ ...defaults, colors, minArea, detail, paper });
   clearTimeout(timer);
   void convert();
 });

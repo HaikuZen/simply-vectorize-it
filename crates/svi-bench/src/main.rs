@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use svi_bench::photo::Light;
 use svi_bench::run::{CaseResult, Settings};
 use svi_bench::{Result, corpus, report, run};
+use svi_core::RgbaImage;
 
 #[global_allocator]
 static ALLOC: svi_bench::alloc::PeakAlloc = svi_bench::alloc::PeakAlloc;
@@ -105,7 +107,8 @@ fn execute(args: Args) -> Result<()> {
         }
         Command::Corpus { update, export } => {
             let drawings = corpus::synthetic(&args.root)?;
-            let hashes = corpus::hashes(&drawings)?;
+            let on_paper = corpus::on_paper(&args.root)?;
+            let hashes = corpus::hashes(&drawings, &on_paper)?;
             let path = args.root.join("corpus/synthetic/hashes.json");
             if update {
                 fs::write(
@@ -124,9 +127,9 @@ fn execute(args: Args) -> Result<()> {
             }
             corpus::real(&args.root)?;
             if let Some(dir) = export {
-                export_inputs(&drawings, &dir)?;
+                export_inputs(&drawings, &on_paper, &dir)?;
             }
-            println!("Corpus valido: {} casi sintetici", hashes.len());
+            println!("Corpus valido: {} casi generati", hashes.len());
         }
     }
     Ok(())
@@ -137,20 +140,32 @@ fn read(path: &Path) -> Result<Vec<CaseResult>> {
     Ok(serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?)
 }
 
-fn export_inputs(drawings: &[corpus::Drawing], dir: &Path) -> Result<()> {
+fn export_inputs(
+    drawings: &[corpus::Drawing],
+    on_paper: &[corpus::Drawing],
+    dir: &Path,
+) -> Result<()> {
     fs::create_dir_all(dir)?;
+    let save = |name: String, input: RgbaImage| {
+        image::save_buffer(
+            dir.join(format!("{name}.png")),
+            input.pixels(),
+            input.width(),
+            input.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+    };
+    for drawing in on_paper {
+        for light in Light::ALL {
+            let name = corpus::photo_id(&drawing.entry.id, light);
+            save(name, drawing.photo(light)?)?;
+        }
+    }
     for drawing in drawings {
         for size in corpus::SIZES {
             for variant in corpus::Variant::ALL {
-                let input = drawing.input(size, variant)?;
-                let name = format!("{}.png", corpus::case_id(&drawing.entry.id, size, variant));
-                image::save_buffer(
-                    dir.join(name),
-                    input.pixels(),
-                    size,
-                    size,
-                    image::ExtendedColorType::Rgba8,
-                )?;
+                let name = corpus::case_id(&drawing.entry.id, size, variant);
+                save(name, drawing.input(size, variant)?)?;
             }
         }
     }

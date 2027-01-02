@@ -10,6 +10,7 @@ use std::cmp::Reverse;
 use crate::denoise::split;
 use crate::mixture::{Blend, blend};
 use crate::palette::Indexed;
+use crate::paper::WHITE;
 
 /// Con meno pixel i tratti si toccano e non si distinguono.
 const MIN_PIXELS: usize = 60_000;
@@ -25,6 +26,8 @@ const MIXED: f32 = 0.15;
 
 /// Quota dei pixel che un inchiostro copre lontano dai bordi.
 const MIN_INK: f32 = 0.003;
+/// Su un foglio fotografato la carta è certa: bastano pochi pixel.
+const MIN_DRAWN: f32 = 0.0003;
 const MAX_INKS: usize = 8;
 /// Distanza minima tra due inchiostri, e di un inchiostro dalle miscele di altri
 /// due: il JPEG sbiadisce la tinta di una miscela e la fa sembrare un colore.
@@ -131,19 +134,41 @@ pub fn divide(
     if thin < MIN_THIN * raw.len() as f32 {
         return None;
     }
-    let palette = inks(flat, solid)?;
+    let palette = inks(flat, solid, None, MIN_INK, MAX_INKS)?;
     let inks: Vec<Color> = palette.iter().map(|&c| color(c)).collect();
     let pure = |c: &&Color| inks.iter().any(|&ink| gap(**c, ink) < MIXED);
     let mixed = pixels.len() - pixels.iter().filter(pure).count();
     if thin < THIN_SHARE * mixed as f32 {
         return None;
     }
-    let grid = Grid { width, height };
-    let mut pairs = pair(&pixels, &inks, grid);
-    share_strokes(&pixels, &inks, &mut pairs, grid);
-    let pixels = cover(&pixels, &inks, &pairs, grid);
+    Some(draw(raw, &pixels, palette, Grid { width, height }))
+}
+
+/// Divide negli inchiostri un disegno su carta bianca, senza chiedersi se lo è.
+/// `most` è il numero massimo di colori; `None` se c'è solo la carta.
+pub fn separate(
+    raw: &[[u8; 4]],
+    flat: &Indexed,
+    solid: impl Fn(usize) -> bool,
+    width: usize,
+    height: usize,
+    most: Option<usize>,
+) -> Option<Indexed> {
+    let most = most.map_or(MAX_INKS, |most| most.clamp(2, MAX_INKS));
+    let palette = inks(flat, solid, Some(WHITE), MIN_DRAWN, most)?;
+    let pixels: Vec<Color> = raw.iter().map(|&c| color(c)).collect();
+    let mut print = draw(raw, &pixels, palette, Grid { width, height });
+    print.palette[0] = WHITE;
+    Some(print)
+}
+
+fn draw(raw: &[[u8; 4]], pixels: &[Color], palette: Vec<[u8; 4]>, grid: Grid) -> Indexed {
+    let inks: Vec<Color> = palette.iter().map(|&c| color(c)).collect();
+    let mut pairs = pair(pixels, &inks, grid);
+    share_strokes(pixels, &inks, &mut pairs, grid);
+    let pixels = cover(pixels, &inks, &pairs, grid);
     let palette = inner_colors(raw, palette, &pixels, grid);
-    Some(Indexed { palette, pixels })
+    Indexed { palette, pixels }
 }
 
 /// Pixel nei tratti sottili.
@@ -163,15 +188,21 @@ fn thin(pixels: &[Color], w: usize, h: usize) -> usize {
 }
 
 /// Inchiostri, dal più esteso, che è la carta.
-fn inks(flat: &Indexed, solid: impl Fn(usize) -> bool) -> Option<Vec<[u8; 4]>> {
+fn inks(
+    flat: &Indexed,
+    solid: impl Fn(usize) -> bool,
+    paper: Option<[u8; 4]>,
+    least: f32,
+    most: usize,
+) -> Option<Vec<[u8; 4]>> {
     let mut counts = vec![0u32; flat.palette.len()];
     for (i, &c) in flat.pixels.iter().enumerate() {
         counts[usize::from(c)] += u32::from(solid(i));
     }
     let mut order: Vec<usize> = (0..counts.len()).collect();
     order.sort_by_key(|&i| (Reverse(counts[i]), i));
-    let least = MIN_INK * flat.pixels.len() as f32;
-    let mut inks: Vec<[u8; 4]> = Vec::new();
+    let least = least * flat.pixels.len() as f32;
+    let mut inks: Vec<[u8; 4]> = paper.into_iter().collect();
     for i in order.into_iter().filter(|&i| counts[i] as f32 >= least) {
         let c = color(flat.palette[i]);
         let found = inks.iter().map(|&ink| color(ink));
@@ -184,7 +215,10 @@ fn inks(flat: &Indexed, solid: impl Fn(usize) -> bool) -> Option<Vec<[u8; 4]>> {
             inks.push(flat.palette[i]);
         }
     }
-    (2..=MAX_INKS).contains(&inks.len()).then_some(inks)
+    if paper.is_some() {
+        inks.truncate(most);
+    }
+    (2..=most).contains(&inks.len()).then_some(inks)
 }
 
 /// I due inchiostri, in ordine di estensione, che spiegano meglio ogni pixel.
