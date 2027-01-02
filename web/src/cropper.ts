@@ -126,6 +126,9 @@ export class Cropper {
   #listen(handle: HTMLButtonElement, index: number): void {
     /** Dal dito all'angolo: l'angolo non salta sotto il dito. */
     let offset: Point | undefined;
+    // Altrimenti il browser può vedere nel trascinamento uno scorrimento, e il
+    // tocco che segue subito dopo servirebbe solo a fermarlo.
+    handle.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
     handle.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || offset) return;
       handle.setPointerCapture(event.pointerId);
