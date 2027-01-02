@@ -54,6 +54,9 @@ pub struct Entry {
     pub file: String,
     pub categoria: String,
     pub sha256: Option<String>,
+    /// Il disegno si fotografa come se fosse a matita.
+    #[serde(default)]
+    pub matita: bool,
 }
 
 fn manifest(dir: &Path) -> Result<Vec<Entry>> {
@@ -91,14 +94,22 @@ impl Drawing {
     pub fn photo(&self, light: Light) -> Result<RgbaImage> {
         let side = photo::SIZE as usize;
         let raster = self.vector.render(side, side, true, true)?;
-        jpeg(&photo::shoot(&raster, light), photo::SIZE, 90)
+        jpeg(
+            &photo::shoot(&raster, light, self.entry.matita),
+            photo::SIZE,
+            90,
+        )
     }
 
     /// La stessa scena fotografata di sbieco.
     pub fn tilted(&self, light: Light) -> Result<RgbaImage> {
         let side = photo::SIZE as usize;
         let raster = self.vector.render(side, side, true, true)?;
-        jpeg(&photo::shoot_tilted(&raster, light), photo::TILTED, 90)
+        jpeg(
+            &photo::shoot_tilted(&raster, light, self.entry.matita),
+            photo::TILTED,
+            90,
+        )
     }
 }
 
