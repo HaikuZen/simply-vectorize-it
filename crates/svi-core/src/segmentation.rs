@@ -15,7 +15,8 @@ use crate::regions::{self, Regions};
 use crate::topology;
 use crate::{DETAILED, MIN_DETAILED_COLOR, MIN_PAINTED, PAINTED, PAINTED_DETAIL, simplicity};
 use crate::{
-    Error, Options, RgbaImage, denoise, edge, fit, halo, ink, letters, merge, mixture, palette, svg,
+    Error, Options, RgbaImage, denoise, edge, fit, halo, ink, letters, merge, mixture, palette,
+    print, svg,
 };
 use crate::{MAX_REGIONS, MIN_NOISY_COLOR, MIN_NOISY_MERGE, NOISY_COLOR, NOISY_MERGE};
 
@@ -65,17 +66,30 @@ impl Noisy<'_> {
         if let Some(detail) = self.options.detail {
             let flat = self.divide(0, None)?;
             return if detail == 0 {
-                Ok(flat)
+                Ok(self.print(&flat.0).unwrap_or(flat))
             } else {
                 self.divide(detail, Some(&flat))
             };
         }
         let flat = self.divide(0, None)?;
         if self.raw.len() < MIN_PAINTED || !self.painted(&flat.0) {
-            return Ok(flat);
+            return Ok(self.print(&flat.0).unwrap_or(flat));
         }
         // Se il dettaglio la rende troppo complessa, resta quella piatta.
         Ok(self.divide(PAINTED_DETAIL, Some(&flat)).unwrap_or(flat))
+    }
+
+    /// Una stampa a pochi inchiostri, divisa in quelli. Non se il numero di colori
+    /// è scelto dall'utente.
+    fn print(&self, flat: &Indexed) -> Option<Divided> {
+        if self.options.colors.is_some() {
+            return None;
+        }
+        let (width, height) = (self.width, self.height);
+        let solid = |i: usize| self.source[i] == i as u32;
+        let mut indexed = print::divide(self.raw, flat, solid, width, height)?;
+        let regions = regions::segment(&mut indexed, width, height, self.options.min_area);
+        (regions.areas.len() - 1 <= MAX_REGIONS).then_some((indexed, regions, Some(0)))
     }
 
     fn divide(&self, detail: u8, flat: Option<&Divided>) -> Result<Divided, Error> {

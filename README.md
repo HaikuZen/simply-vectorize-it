@@ -78,6 +78,7 @@ Parità per una categoria: errore di contorno e ΔE non peggiori del riferimento
 - [x] **M16** Conversione più veloce, con gli stessi risultati
 - [x] **M17** Bordi puliti nella grafica piatta salvata in JPEG
 - [x] **M18** Icone lucide: sfumature anche su uno sfondo uniforme
+- [x] **M19** Stampe a pochi inchiostri: tratteggi a colore pieno
 
 Fuori ambito iniziale: EPS, PDF, AI, DXF, elaborazione in batch.
 
